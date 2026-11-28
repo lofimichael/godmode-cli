@@ -2254,7 +2254,16 @@ COMMAND_HELP = {
     'set': "Usage: godmode set NAME [--stdin]\n\nSave or replace one key. Interactive input stays masked. --stdin reads a\nvalue from a pipe or file.\n\n  godmode set GH_TOKEN\n  godmode set ACME_AUTH_JSON --stdin < credential.json",
     'list': "Usage: godmode list\n\nPrint saved key names, one per line. Values stay hidden.\nUnreadable or duplicate entries produce an error and a nonzero exit status.",
     'profile': "Usage: godmode profile [show | path | get FIELD | set FIELD | unset FIELD]\n\nNo action opens the form. show prints JSON; get prints one value.\nset accepts --stdin. All six fields are optional.\n\n  godmode profile get business_name\n  godmode profile set business_name --stdin < business-name.txt\n  godmode profile unset website",
-    'agents': "Usage: godmode agents [--local] [--print]\n\nCopy instructions into your current agent chat, or preview a note for future\nsessions. Choose global agent files or files in the current directory.\n--local opens the current directory's agent files, even outside a Git repository.\nWhen piped, --local prints the portable note without writing files.\n--print emits a task note scoped to the selected keys and business details.\n--local --print emits a prompt asking your agent to add the portable note to\nits own repository's instructions. Paste it into a chat in that repository.\n\n  godmode agents --local\n  godmode agents --local --print | pbcopy\n  godmode --env acme agents --print | pbcopy",
+    'agents': """Usage: godmode agents [--local] [--print]
+
+Open the menu to copy a prompt or review agent files before appending a note.
+--local reviews files in this directory. When piped, it prints the portable note.
+--print prints a task note for the selected loadout.
+--local --print asks your agent to add the portable note to its own repository.
+
+  godmode agents --local
+  godmode agents --local --print | pbcopy
+  godmode --env acme agents --print | pbcopy""",
     'provider': "Usage: godmode provider [PROVIDER]\n\nPrint provider names, or one provider's credential, verification and recovery guide.\n\n  godmode provider cloudflare",
     'intro': "Usage: godmode intro\n\nShow the welcome and account-access terms again.",
     'path': "Usage: godmode path\n\nPrint the key file path. No key values are printed.",
