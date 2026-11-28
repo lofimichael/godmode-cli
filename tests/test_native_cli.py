@@ -73,8 +73,8 @@ class NativeCLI(unittest.TestCase):
             session.close()
         self.temp.cleanup()
 
-    def tty(self, *args, cols=80, rows=24, binary=None):
-        terminal = NativeTerminal([str(binary or BINARY), *args], self.env, cols=cols, rows=rows)
+    def tty(self, *args, cols=80, rows=24, binary=None, cwd=None):
+        terminal = NativeTerminal([str(binary or BINARY), *args], self.env, cols=cols, rows=rows, cwd=cwd)
         self.sessions.append(terminal)
         return terminal
 
@@ -164,6 +164,97 @@ class NativeCLI(unittest.TestCase):
         again.send(b'\x03')
         again.done(130)
         self.assertEqual(target.read_bytes(), after)
+
+    def test_local_agents_previews_and_appends_only_the_selected_project_file(self):
+        project = self.root / 'project'
+        project.mkdir()
+        target = project / 'AGENTS.md'
+        original = b'# Project rules\r\nKeep this exact prefix.'
+        target.write_bytes(original)
+        global_target = self.root / '.codex/AGENTS.md'
+        global_target.parent.mkdir()
+        global_target.write_text('# Personal rules\n')
+
+        for route in (('agents',), ('agents', '--local')):
+            with self.subTest(route=route):
+                terminal = self.tty(*route, cwd=project, cols=110, rows=40)
+                if route == ('agents',):
+                    terminal.expect_screen('Add in this directory')
+                    terminal.send(b'\x1b[B\x1b[B\r')
+                terminal.expect_screen('All files in this directory')
+                terminal.expect_screen('Codex / OpenCode')
+                terminal.send(b'\x1b[B\r')
+                terminal.expect_screen('These files will be modified:')
+                terminal.expect_screen('project/AGENTS.md')
+                terminal.expect_screen('<!-- godmode:end -->')
+                self.assertEqual(target.read_bytes(), original)
+                if route == ('agents',):
+                    terminal.send(b'\x03')
+                    terminal.done(130)
+                    self.assertEqual(target.read_bytes(), original)
+                else:
+                    terminal.send(b'\r')
+                    terminal.expect_screen('Added to 1 file.')
+                    terminal.send(b'\r')
+                    terminal.expect_screen('already added')
+                    terminal.send(b'\x03')
+                    terminal.done(130)
+
+        after = target.read_bytes()
+        self.assertTrue(after.startswith(original))
+        self.assertEqual(after.count(b'godmode:start'), 1)
+        self.assertEqual(after.count(b'\r\n'), after.count(b'\n'))
+        self.assertNotIn(str(self.root).encode(), after)
+        self.assertEqual(global_target.read_text(), '# Personal rules\n')
+        self.assertEqual(list(project.iterdir()), [target])
+
+    def test_repo_setup_prompt_from_menu_and_task_preview_copies_only_the_displayed_prompt(self):
+        project = self.root / 'project'
+        project.mkdir()
+        personal = self.root / '.codex/AGENTS.md'
+        personal.parent.mkdir()
+        personal.write_text('# Personal rules\n')
+
+        # Exercise real clipboard dispatch without accessing the host clipboard.
+        stub = self.root / 'commands'
+        stub.mkdir()
+        clipboard = stub / 'pbcopy'
+        clipboard.write_text('#!/bin/sh\n/bin/cat > "$HOME/copied-note"\n')
+        clipboard.chmod(0o755)
+        self.env['PATH'] = str(stub) + os.pathsep + self.env['PATH']
+        copied = self.root / 'copied-note'
+        result = self.command('agents', '--local', '--print')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        expected = result.stdout.encode()
+        task_note = self.command('agents', '--print')
+        self.assertEqual(task_note.returncode, 0, task_note.stderr)
+
+        for route in ('menu', 'tab'):
+            with self.subTest(route=route):
+                terminal = self.tty('agents', cwd=project, cols=110, rows=40)
+                terminal.expect_screen('Copy repo setup prompt')
+                if route == 'menu':
+                    terminal.send(b'\x1b[B' * 3 + b'\r')
+                else:
+                    terminal.send(b'\r')
+                    terminal.expect_screen('--env default --context -')
+                    terminal.send(b'\t')
+                terminal.expect_screen('<!-- godmode:start -->')
+                terminal.expect_screen('<!-- godmode:end -->')
+                self.assertNotIn('--env default --context -', terminal.screen_text())
+                self.assertFalse(copied.exists())
+                terminal.send(b'\r')
+                terminal.wait(lambda: copied.is_file() and copied.read_bytes() == expected)
+                if route == 'tab':
+                    terminal.send(b'\t')
+                    terminal.expect_screen('--env default --context -')
+                    terminal.send(b'\r')
+                    terminal.wait(lambda: copied.read_bytes() == task_note.stdout.encode())
+                terminal.send(b'\x03')
+                terminal.done(130)
+                copied.unlink()
+                self.assertEqual(list(project.iterdir()), [])
+                self.assertEqual(personal.read_text(), '# Personal rules\n')
 
     def test_resize_hides_write_until_preview_fits(self):
         terminal = self.tty('set', 'DEMO_TOKEN')

@@ -273,10 +273,16 @@ func (m model) pageHeader() []string {
 	case "name":
 		return m.title("Custom key", "")
 	case "agent_targets":
+		if m.agents.Scope == "local" {
+			return m.title("Agent files in this directory", "")
+		}
 		return m.title("Choose an agent", "")
 	case "agent_home":
 		return m.title("Agent instructions", "")
 	case "agent_copy":
+		if m.selected == agentRepoPrompt {
+			return m.title(agentChoices[agentRepoPrompt], "")
+		}
 		return m.title("Copy instructions for chat", "")
 
 	case "agents":
@@ -534,25 +540,39 @@ func (m model) body() []string {
 				rows = append(rows, m.styledWrap("  "+t.Path, p.muted)...)
 			}
 		}
-		rows = append(rows, "", m.choice("All detected agents", "", m.selected == len(m.agents.Targets), w), m.choice("Back", "", m.selected == len(m.agents.Targets)+1, w))
+		rows = append(rows, "", m.choice(m.allAgentFilesLabel(), "", m.selected == len(m.agents.Targets), w), m.choice("Back", "", m.selected == len(m.agents.Targets)+1, w))
 	case "agent_home":
 		rows = append(rows, m.wrap("Copy the instructions into your agent chat, or append them to an agent file.")...)
-		rows = append(rows, "", m.choice("Copy instructions for chat", "", m.selected == 0, w))
-		rows = append(rows, m.choice("Add to agent files", countLabel(len(m.agents.Targets), "agent")+" found", m.selected == 1, w))
-		rows = append(rows, m.choice("Back", "", m.selected == 2, w), "")
-		if m.selected == 0 {
-			rows = append(rows, m.styledWrap(m.chatExample(), p.muted)...)
+		rows = append(rows, "")
+		for i, label := range agentChoices {
+			detail := ""
+			if i == agentGlobal {
+				detail = countLabel(len(m.agents.Targets), "agent") + " found"
+			}
+			rows = append(rows, m.choice(label, detail, m.selected == i, w))
 		}
-		if m.selected == 1 {
-			rows = append(rows, m.styledWrap("Review the files before appending. Existing instructions stay intact.", p.muted)...)
+		rows = append(rows, "")
+		switch m.selected {
+		case agentChat:
+			rows = append(rows, m.styledWrap(m.chatExample(), p.muted)...)
+		case agentGlobal:
+			rows = append(rows, m.styledWrap("Review instructions for the agents installed in your home directory.", p.muted)...)
+		case agentLocal:
+			rows = append(rows, m.styledWrap("Choose a project file in the directory where you started Godmode.", p.muted)...)
+		case agentRepoPrompt:
+			rows = append(rows, m.styledWrap("Ask your agent to save the note in its repository instruction file.", p.muted)...)
 		}
 	case "agent_copy":
-		rows = append(rows, m.wrap("Paste the instructions into your agent chat.")...)
-		rows = append(rows, m.styledWrap(m.chatExample(), p.muted)...)
-		rows = append(rows, "")
 		block := m.agents.CopyBlock
-		if block == "" {
-			block = m.agents.Block
+		if m.selected == agentRepoPrompt {
+			block = m.agents.RepoPrompt
+		} else {
+			rows = append(rows, m.wrap("Paste the instructions into your agent chat.")...)
+			rows = append(rows, m.styledWrap(m.chatExample(), p.muted)...)
+			rows = append(rows, "")
+			if block == "" {
+				block = m.agents.Block
+			}
 		}
 		for _, line := range strings.Split(strings.TrimSuffix(block, "\n"), "\n") {
 			rows = append(rows, m.wrap(line)...)
@@ -723,7 +743,10 @@ func (m model) footer() []string {
 	case "name":
 		hint = "Enter continue  ·  Esc back"
 	case "agent_copy":
-		hint = "Enter / c copy · ↑↓ scroll · Esc back"
+		hint = "Enter / c copy · Tab repo setup prompt · ↑↓ scroll · Esc back"
+		if m.selected == agentRepoPrompt {
+			hint = "Enter / c copy · Tab task note · ↑↓ scroll · Esc back"
+		}
 
 	case "agents":
 		pending := false
@@ -753,7 +776,7 @@ func (m model) footer() []string {
 		case "actions":
 			hint = "Type to find · ↑↓ Enter · Esc back"
 		case "agent_copy":
-			hint = "Enter copy · ↑↓ scroll · Esc back"
+			hint = "Enter copy · Tab switch prompt · Esc back"
 		}
 	}
 
@@ -816,6 +839,13 @@ func (m model) inputFits() bool {
 	}
 	return true
 }
+func (m model) allAgentFilesLabel() string {
+	if m.agents.Scope == "local" {
+		return "All files in this directory"
+	}
+	return "All detected agents"
+}
+
 func (m model) agentLines() []string {
 	p := m.palette()
 	rows := []string{}

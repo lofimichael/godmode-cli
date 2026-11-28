@@ -103,10 +103,22 @@ type target struct {
 	Name, Path, Real, Addition, Issue string
 	Added, Created                    bool
 }
+
+const (
+	agentChat = iota
+	agentGlobal
+	agentLocal
+	agentRepoPrompt
+	agentBack
+)
+
+var agentChoices = []string{"Copy instructions for chat", "Add for all projects", "Add in this directory", "Copy repo setup prompt", "Back"}
+
 type agentPlan struct {
-	ID, Block string
-	CopyBlock string `json:"copy_block"`
-	Targets   []target
+	ID, Block, Scope string
+	CopyBlock        string `json:"copy_block"`
+	RepoPrompt       string `json:"repo_prompt"`
+	Targets          []target
 }
 type faqEntry struct {
 	Title      string
@@ -302,7 +314,7 @@ func (m *model) openRoute(route, arg string) {
 			m.error = "Unknown provider. Choose one below."
 		}
 	case "agents":
-		m.loadAgents()
+		m.loadAgents(arg == "--local")
 	case "faq":
 		m.loadFAQ()
 	case "set":
@@ -366,13 +378,18 @@ func (m *model) openProvider(index int) {
 		}
 	}
 }
-func (m *model) loadAgents() {
+func (m *model) loadAgents(local bool) {
 	m.resetInput()
 	m.agents = agentPlan{}
 	m.agentOnly = ""
 	m.reviewedUntil = 0
-	if m.call("agents_plan", nil, &m.agents) {
-		m.page, m.selected = "agent_home", 0
+	m.page, m.selected = "agent_home", 0
+	var args map[string]any
+	if local {
+		args = map[string]any{"scope": "local"}
+	}
+	if m.call("agents_plan", args, &m.agents) && local {
+		m.page = "agent_targets"
 	}
 }
 func (m *model) loadFAQ() {
@@ -891,12 +908,22 @@ func (m *model) enterAction() tea.Cmd {
 	case "active", "recent_setups", "business", "contexts", "environments", "environment_new":
 		return m.enterManagement()
 	case "agent_home":
+		if m.agents.ID == "" && m.selected != agentLocal && m.selected != agentBack {
+			choice := m.selected
+			m.loadAgents(false)
+			if m.agents.ID == "" {
+				return nil
+			}
+			m.selected = choice
+		}
 		switch m.selected {
-		case 0:
+		case agentChat, agentRepoPrompt:
 			m.page, m.scroll = "agent_copy", 0
-		case 1:
+		case agentGlobal:
 			m.page, m.selected = "agent_targets", 0
-		case 2:
+		case agentLocal:
+			m.loadAgents(true)
+		case agentBack:
 			return m.back()
 		}
 
@@ -963,6 +990,15 @@ func (m *model) enterAction() tea.Cmd {
 	return nil
 }
 func (m *model) agentKey(key string) tea.Cmd {
+	if m.page == "agent_copy" && (key == "tab" || key == "shift+tab") {
+		if m.selected == agentRepoPrompt {
+			m.selected = agentChat
+		} else {
+			m.selected = agentRepoPrompt
+		}
+		m.scroll, m.notice = 0, ""
+		return nil
+	}
 	pending := 0
 	for _, t := range m.reviewTargets() {
 		if !t.Added && t.Issue == "" {
@@ -971,7 +1007,11 @@ func (m *model) agentKey(key string) tea.Cmd {
 	}
 	if key == "c" || (m.page == "agent_copy" && key == "enter") {
 		var reply struct{ Copied bool }
-		if m.call("copy_agent", map[string]any{"id": m.agents.ID}, &reply) {
+		args := map[string]any{"id": m.agents.ID}
+		if m.page == "agent_copy" && m.selected == agentRepoPrompt {
+			args["kind"] = "repo"
+		}
+		if m.call("copy_agent", args, &reply) {
 			if reply.Copied {
 				m.notice = "Copied. Paste into your agent."
 			} else {
@@ -997,13 +1037,22 @@ func (m *model) agentKey(key string) tea.Cmd {
 		if m.call("agents_apply", args, &reply) {
 			m.notice = "Added to " + countLabel(len(reply.Added), "file") + ". Start a new agent session, or copy a task note."
 			_ = m.refresh()
+			if m.agents.Scope == "local" {
+				// Stay in the directory chooser and show the newly saved files.
+				if len(m.trail) > 0 && m.trail[len(m.trail)-1].page == "agent_targets" {
+					m.agents.ID = "" // Apply consumed the reviewed plan.
+					return m.back()
+				}
+				m.loadAgents(true)
+				return nil
+			}
 			for len(m.trail) > 0 && m.trail[len(m.trail)-1].page != "agent_home" {
 				m.trail = m.trail[:len(m.trail)-1]
 			}
 			if len(m.trail) > 0 {
 				m.trail = m.trail[:len(m.trail)-1]
 			}
-			m.loadAgents()
+			m.loadAgents(false)
 			return nil
 		}
 	}
@@ -1057,7 +1106,7 @@ func (m model) choiceCount() int {
 		}
 		return len(m.agents.Targets) + 2
 	case "agent_home":
-		return 3
+		return len(agentChoices)
 	case "settings":
 		return len(settingsNames)
 	case "update":
@@ -1113,9 +1162,9 @@ func (m model) choiceNames() []string {
 		for _, t := range m.agents.Targets {
 			names = append(names, t.Name)
 		}
-		return append(names, "All detected agents", "Back")
+		return append(names, m.allAgentFilesLabel(), "Back")
 	case "agent_home":
-		return []string{"Copy instructions for chat", "Add to agent files", "Back"}
+		return agentChoices
 	case "settings":
 		return settingsNames
 	case "update":

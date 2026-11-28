@@ -14,28 +14,39 @@ Paste the note into the chat. It contains a command prefix for the [selected env
 
 If the agent cannot find `godmode` on PATH, give it the executable’s full path, usually `~/.godmode/bin/godmode`. Keep the scope flags from the copied command.
 
+## Ask an agent to save instructions in its repository
+
+Choose **Copy repo setup prompt** in `godmode agents`, or press Tab while previewing **Copy instructions for chat**. You can also print the prompt in your shell.
+
+```sh
+godmode agents --local --print
+```
+
+Paste it into the chat that has the repository open. The prompt asks the agent to append a portable note to its instruction file at the repository root, preserve existing text, skip duplicates, and report the path. Outside Git, it uses the agent’s current directory. The receiving agent makes the edit.
+
 ## Add instructions for future sessions
 
-1. Open `godmode agents` and choose **Add to agent files**.
-2. Choose one detected agent or **All detected agents**.
-3. Scroll through every destination and the `+` lines. Press Enter to append the note when the preview is complete.
-4. Start a fresh agent session. Ask the agent to run `godmode help` and show the resolved loadout with `godmode active`.
+Run `godmode agents --local` from the directory where you want to save instructions. For a repository-wide note, run it at the repository root. Running it in a subdirectory targets that subdirectory. It also works outside Git.
 
-Godmode appends to existing files in place. Existing text and edited Godmode notes stay intact. If a file changes after the preview, reopen the preview. If your terminal is too small, enlarge it or use `godmode --plain agents` to read the preview as static text. Review the target list carefully in plain mode, which offers to add the note to all writable pending targets together.
+From the dashboard, open **Agent instructions** and choose **Add in this directory**. Choose one file or **All files in this directory**, review the destination paths and the `+` lines, then press Enter to append. The saved note uses the `godmode` command on PATH, so you can commit it for teammates who have Godmode installed. Each person uses their own loadout.
+
+For instructions across projects on this machine, choose **Add for all projects** and select one detected agent or **All detected agents**. After saving, start a fresh agent session in the intended directory. Ask it to run `godmode help` and show the resolved loadout with `godmode active`.
+
+Godmode appends to existing files in place. Existing text and edited Godmode notes stay intact. If a file changes after the preview, reopen it. For a static local preview in a terminal, run `godmode --plain agents --local`. When you pipe `godmode agents --local` to another command, it prints the portable note.
 
 ### Where each agent reads instructions
 
-Godmode detects existing folders for these agents and shows the actual destination before a write. For another client, or a project-specific instruction file, use the copy route and follow your agent’s instructions for adding persistent rules.
+Godmode shows the destination before writing. The directory option offers each supported file, including when the corresponding agent has no settings folder on this machine.
 
-| Agent | Default file Godmode targets | Agent docs |
-| --- | --- | --- |
-| Claude Code | `~/.claude/rules/godmode.md` | [Rules and memory](https://code.claude.com/docs/en/memory) |
-| Codex | `~/.codex/AGENTS.md` or a nonempty `AGENTS.override.md` in the same directory | [Custom instructions](https://learn.chatgpt.com/docs/agent-configuration/agents-md) |
-| Gemini CLI | `~/.gemini/GEMINI.md` | [Context files](https://geminicli.com/docs/cli/gemini-md/) |
-| Copilot CLI | `~/.copilot/copilot-instructions.md` | [Custom instructions](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-custom-instructions) |
-| OpenCode | `~/.config/opencode/AGENTS.md` | [Instructions](https://opencode.ai/docs/instructions) |
+| Agent | In this directory | For all projects | Agent docs |
+| --- | --- | --- | --- |
+| Claude Code | `CLAUDE.md` | `~/.claude/rules/godmode.md` | [Rules and memory](https://code.claude.com/docs/en/memory) |
+| Codex | `AGENTS.md` | `~/.codex/AGENTS.md` | [Custom instructions](https://learn.chatgpt.com/docs/agent-configuration/agents-md) |
+| Gemini CLI | `GEMINI.md` | `~/.gemini/GEMINI.md` | [Context files](https://geminicli.com/docs/cli/gemini-md/) |
+| Copilot CLI | `.github/copilot-instructions.md` | `~/.copilot/copilot-instructions.md` | [Custom instructions](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-custom-instructions) |
+| OpenCode | `AGENTS.md` | `~/.config/opencode/AGENTS.md` | [Instructions](https://opencode.ai/docs/instructions) |
 
-Godmode honors `CODEX_HOME` and `COPILOT_HOME` for their respective clients. Project-specific paths are configured in the agent itself.
+Codex uses a nonempty `AGENTS.override.md` in its target directory when present. Otherwise, Codex and OpenCode share one local `AGENTS.md` entry. For user-wide files, Godmode honors `CODEX_HOME` and `COPILOT_HOME`.
 
 ## Commands agents use
 
@@ -51,4 +62,4 @@ Use the captured prefix for the rest of the task. Keep credential values out of 
 
 ## Check or remove it
 
-`godmode doctor` inspects local files and detects whether an agent note is present. To verify that a particular session loaded it, start a new session and ask the agent to follow the note. To remove an appended note, delete the block between the `<!-- godmode:start -->` and `<!-- godmode:end -->` markers. If `~/.claude/rules/godmode.md` contains only that note, you can remove the file.
+Run `godmode agents --local` again to see which files in this directory already have the note. `godmode doctor` checks the user-wide agent files. To verify that a particular session loaded the note, start a new session and ask the agent to follow it. To remove an appended note, delete the Godmode block including the `<!-- godmode:start -->` and `<!-- godmode:end -->` markers.

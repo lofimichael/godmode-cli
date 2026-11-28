@@ -47,6 +47,10 @@ func (m model) workLabel(message tea.Msg) string {
 		return ""
 	}
 	switch m.page {
+	case "agent_home":
+		if m.selected == agentLocal || (m.selected != agentBack && m.agents.ID == "") {
+			return "Reading agent instructions"
+		}
 	case "intro":
 		if m.introStage == 1 && m.introFits() {
 			return "Opening Godmode"

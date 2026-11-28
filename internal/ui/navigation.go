@@ -20,7 +20,7 @@ type location struct {
 	hasScopeItem                        bool
 	agentOnly, agentPlanID, agentTarget string
 	agentScope                          setupPair
-	agentAll                            bool
+	agentAll, agentLocal                bool
 	recentPair                          setupPair
 	hasRecentPair                       bool
 	finderScope, finderDraft            *setupPair
@@ -54,6 +54,7 @@ func (m model) location() location {
 	}
 	if agentPage(m.page) {
 		l.agentOnly, l.agentPlanID = m.agentOnly, m.agents.ID
+		l.agentLocal = m.agents.Scope == "local"
 		l.agentScope = setupPair{scopeName(m.state.Environment), m.state.Context}
 		if m.page == "agent_targets" {
 			if m.selected >= 0 && m.selected < len(m.agents.Targets) {
@@ -176,7 +177,7 @@ func (m *model) restore(l location) {
 
 func (m *model) restoreAgent(l location, reloaded bool) {
 	if reloaded {
-		m.loadAgents()
+		m.loadAgents(l.agentLocal)
 		if m.agents.ID == "" {
 			m.page, m.selected = "agent_home", 0
 			return
@@ -190,11 +191,11 @@ func (m *model) restoreAgent(l location, reloaded bool) {
 		m.scroll, m.reviewedUntil = 0, 0
 		if l.agentOnly == "" && reloaded {
 			// All referred to the old plan. Ask again rather than adding new targets.
-			m.page, m.selected = "agent_home", 1
+			m.reselectAgent(l.agentLocal)
 			return
 		}
 		if l.agentOnly != "" && len(m.reviewTargets()) == 0 {
-			m.page, m.selected, m.agentOnly = "agent_home", 1, ""
+			m.reselectAgent(l.agentLocal)
 			return
 		}
 		m.noteReview()
@@ -210,8 +211,14 @@ func (m *model) restoreAgent(l location, reloaded bool) {
 					return
 				}
 			}
-			m.page, m.selected, m.agentOnly = "agent_home", 1, ""
+			m.reselectAgent(l.agentLocal)
 		}
+	}
+}
+func (m *model) reselectAgent(local bool) {
+	m.page, m.selected, m.agentOnly = "agent_home", 1, ""
+	if local {
+		m.page, m.selected = "agent_targets", 0
 	}
 }
 func (m *model) remember(l location) {
@@ -301,7 +308,7 @@ func (m *model) chooseAction() tea.Cmd {
 			}
 		}
 	case "agents":
-		m.loadAgents()
+		m.loadAgents(false)
 	case "faq":
 		m.loadFAQ()
 	case "recent_setups":

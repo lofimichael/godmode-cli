@@ -1,5 +1,12 @@
 # Release notes
 
+## v0.23.0
+
+November 28, 2026
+
+- Run `godmode agents --local` or choose **Add in this directory** to preview and append portable Godmode instructions to your project's agent files. You can choose a single file or all supported files in the current directory.
+- Choose **Copy repo setup prompt** or run `godmode agents --local --print` to ask your agent to add the note to its own repository's instructions.
+
 ## v0.22.1
 
 November 23, 2026

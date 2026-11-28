@@ -300,36 +300,43 @@ class UIBridge:
             self.profile_data = self.profile.read()
             return {'changed': changed}
         if action == 'agents_plan':
-            block, targets = a['agent_block'](self.home), a['agent_targets']()
-            copy_block = a['agent_instruction'](self.home)
+            scope = request.get('scope', 'global')
+            if scope not in ('global', 'local'):
+                raise ValueError('Choose global or local agent instructions.')
+            block, targets = a['agent_previews'](self.home, scope == 'local')
+            notes = {'task': a['agent_instruction'](self.home), 'repo': a['agent_repo_prompt']()}
             pending, shown = [], []
             for target in targets:
                 view = {'name': target['name'], 'path': a['home_path'](target['path']),
                         'added': target['added'], 'created': False, 'addition': ''}
-                if not target['added']:
-                    try:
-                        plan = a['agent_plan'](target['path'], block)
-                        plan['display_path'] = view['path']
-                        pending.append(plan)
-                        view.update(created=plan['created'], addition=plan['addition'].decode('utf-8'),
-                                    real=a['home_path'](plan['real']))
-                    except (ValueError, OSError) as error:
-                        view['issue'] = str(error) if isinstance(error, ValueError) else 'Cannot read this file.'
+                if 'plan' in target:
+                    plan = target['plan']
+                    plan['display_path'] = view['path']
+                    pending.append(plan)
+                    view.update(created=plan['created'], addition=plan['addition'].decode('utf-8'),
+                                real=a['home_path'](plan['real']))
+                if 'issue' in target:
+                    view['issue'] = target['issue']
                 shown.append(view)
             identifier = self._id()
-            self.agents = {identifier: (block, pending, copy_block)}
-            return dict(id=identifier, block=block, copy_block=copy_block, targets=shown,
+            self.agents = {identifier: (block, pending, notes)}
+            return dict(id=identifier, scope=scope, block=block, copy_block=notes['task'],
+                        repo_prompt=notes['repo'], targets=shown,
                         added_lines=sum(plan['addition'].count(b'\n') for plan in pending), removed_lines=0,
                         can_copy=bool(a['clipboard']()))
         if action == 'copy_agent':
             plan = self.agents.get(self._text(request, 'id'))
             if plan is None:
                 raise ValueError('The agent preview expired. Open Agents again.')
+            kind = self._text(request, 'kind') if 'kind' in request else 'task'
+            _, _, notes = plan
+            if kind not in notes:
+                raise ValueError('Choose the task note or repo setup prompt.')
             copier = a['clipboard']()
             if not copier:
                 return {'copied': False}
             try:
-                subprocess.run(copier, input=plan[2].encode('utf-8'), timeout=5, check=True,
+                subprocess.run(copier, input=notes[kind].encode('utf-8'), timeout=5, check=True,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except (OSError, subprocess.SubprocessError):
                 return {'copied': False}

@@ -525,6 +525,7 @@ func (b *navigationBackend) Call(action string, args map[string]any) (map[string
 		b.planNumber++
 		b.validPlan = fmt.Sprintf("plan-%d", b.planNumber)
 		reply["id"] = b.validPlan
+		reply["scope"] = args["scope"]
 		reply["copy_block"] = fmt.Sprintf("Task scope: %s / %s", b.state["environment"], b.state["context"])
 	case "selection_save", "environment_select", "context_select":
 		b.validPlan = "" // The real backend invalidates even an unchanged pair.
@@ -562,6 +563,27 @@ func TestFinderRestoresFAQAndScopeDetailContext(t *testing.T) {
 	m = enter(m)
 	if m.state.Environment != "acme-test" || m.state.Context != "" || count(b.calls, "context_select") != 0 {
 		t.Fatal("restored environment details applied a business selection")
+	}
+}
+
+func TestFinderRestoresDirectoryReviewAfterOpeningGlobalAgentInstructions(t *testing.T) {
+	b := &navigationBackend{fakeBackend: fake()}
+	m := asyncModel(t, b, "agents", "--local")
+	m = enter(m)
+	if m.page != "agents" || m.agents.Scope != "local" {
+		t.Fatal("local command did not open a directory file preview")
+	}
+	previous := m.agents.ID
+	m = findAction(t, m, "agent instructions")
+	if m.page != "agent_home" || m.agents.Scope == "local" {
+		t.Fatal("finder did not open a fresh Agent instructions menu")
+	}
+	m = escape(escape(m))
+	if m.page != "agents" || m.agents.Scope != "local" || m.agents.ID == previous || m.agents.ID != b.validPlan {
+		t.Fatal("Back did not restore a fresh plan in the original directory scope")
+	}
+	if count(b.calls, "agents_apply") != 0 {
+		t.Fatal("navigating between scopes wrote to an agent file")
 	}
 }
 

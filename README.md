@@ -14,7 +14,7 @@ godmode --version
 
 Follow the [quickstart](docs/GETTING_STARTED.md) to save a key and give your agent its instructions. See [Installation](docs/INSTALLATION.md) for shell configuration, offline installs, and updates.
 
-These guides describe v0.22.1. The [public release manifest](https://godmode.build/releases/latest.json) shows the version available from the installer.
+These guides describe v0.23.0. The [public release manifest](https://godmode.build/releases/latest.json) shows the version available from the installer.
 
 ## Use Godmode
 
@@ -23,6 +23,7 @@ These guides describe v0.22.1. The [public release manifest](https://godmode.bui
 | View and edit your loadout | `godmode` |
 | Get guidance for an agent | `godmode help` |
 | Print a note for the selected loadout | `godmode agents --print` |
+| Add agent instructions in this directory | `godmode agents --local` |
 | Check local files | `godmode doctor` |
 | Look up a command | `godmode --help` or `godmode help COMMAND` |
 

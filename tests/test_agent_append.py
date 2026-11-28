@@ -3,6 +3,7 @@ import importlib.util
 import os
 from pathlib import Path
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -15,6 +16,7 @@ from pty_support import Screen, Terminal, plain
 spec = importlib.util.spec_from_file_location('godmode_agent_tests', REPO / 'godmode.py')
 godmode = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(godmode)
+from godmode_bridge import UIBridge
 
 
 class AgentAppendTests(unittest.TestCase):
@@ -182,6 +184,179 @@ class AgentAppendTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '1 MiB'):
             godmode.add_agent_text(self.path, self.block)
         self.assertEqual(self.path.read_bytes(), before)
+
+
+class AgentDirectoryTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix='godmode-agent-project-')
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name).resolve()
+        self.repo = self.home / 'repo'
+        self.project = self.repo / 'packages' / 'application'
+        self.project.mkdir(parents=True)
+        (self.repo / '.git').mkdir()
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(self.project)
+        env = mock.patch.dict(os.environ, HOME=str(self.home), GODMODE_HOME=str(self.home / '.godmode'),
+                              CODEX_HOME=str(self.home / '.codex'), COPILOT_HOME=str(self.home / '.copilot'))
+        env.start()
+        self.addCleanup(env.stop)
+        self.bridge = UIBridge(vars(godmode), self.home / '.godmode')
+
+    def local_plan(self):
+        return self.bridge.call({'action': 'agents_plan', 'scope': 'local'})
+
+    def apply(self, plan):
+        return self.bridge.call({'action': 'agents_apply', 'id': plan['id']})['added']
+
+    def test_local_all_creates_each_distinct_file_once_only_in_launch_directory(self):
+        parent_note = self.repo / 'AGENTS.md'
+        parent_note.write_bytes(b'# Parent rules\n')
+        (self.project / 'AGENTS.override.md').touch()
+        target = self.project / 'AGENTS.md'
+        original = b'# Existing rules\r\nKeep all bytes.'
+        target.write_bytes(original)
+        plan = self.local_plan()
+        self.assertFalse((self.project / '.github').exists())
+        self.assertEqual(target.read_bytes(), original)
+        added = self.apply(plan)
+        paths = [self.project / name for name in ('CLAUDE.md', 'AGENTS.md', 'GEMINI.md',
+                                                  '.github/copilot-instructions.md')]
+        self.assertEqual(set(added), {godmode.home_path(path) for path in paths})
+        self.assertEqual(len(added), len(paths))
+        for path in paths:
+            content = path.read_bytes()
+            self.assertEqual(content.count(b'<!-- godmode:start -->'), 1)
+            self.assertEqual(content.count(b'<!-- godmode:end -->'), 1)
+            self.assertNotIn(str(self.home).encode(), content)
+        self.assertTrue(target.read_bytes().startswith(original))
+        self.assertEqual(target.read_bytes().count(b'\r\n'), target.read_bytes().count(b'\n'))
+        self.assertEqual((self.project / 'AGENTS.override.md').read_bytes(), b'')
+        self.assertEqual(parent_note.read_bytes(), b'# Parent rules\n')
+        self.assertFalse((self.home / '.codex').exists())
+        before = {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in paths}
+        self.assertEqual(self.apply(self.local_plan()), [])
+        self.assertEqual(before, {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in paths})
+
+    def test_codex_override_is_separate_from_opencode_and_global_rules(self):
+        override = self.project / 'AGENTS.override.md'
+        override.write_text('# Project override\n')
+        personal = self.home / '.codex/AGENTS.md'
+        personal.parent.mkdir()
+        personal.write_text('# My rules\n')
+        plan = self.local_plan()
+        rows = {row['name']: row['path'] for row in plan['targets']}
+        self.assertEqual(rows['Codex'], godmode.home_path(override))
+        self.assertEqual(rows['OpenCode'], godmode.home_path(self.project / 'AGENTS.md'))
+        self.bridge.call({'action': 'agents_apply', 'id': plan['id'], 'targets': [rows['Codex']]})
+        self.assertIn('godmode help', override.read_text())
+        self.assertFalse((self.project / 'AGENTS.md').exists())
+        self.assertEqual(personal.read_text(), '# My rules\n')
+        global_plan = self.bridge.call({'action': 'agents_plan'})
+        self.assertEqual([row['path'] for row in global_plan['targets']], [godmode.home_path(personal)])
+        self.assertFalse(global_plan['targets'][0]['added'])
+
+    def test_local_preview_excludes_symlinks_outside_the_project(self):
+        outside = self.home / 'external'
+        outside.mkdir()
+        personal = outside / 'personal.md'
+        personal.write_text('# Personal rules\n')
+        (self.project / 'AGENTS.md').symlink_to(personal)
+        (self.project / '.github').symlink_to(outside, target_is_directory=True)
+        plan = self.local_plan()
+        blocked = {row['path'] for row in plan['targets'] if row.get('issue')}
+        self.assertEqual(blocked, {godmode.home_path(self.project / 'AGENTS.md'),
+                                   godmode.home_path(self.project / '.github/copilot-instructions.md')})
+        self.assertEqual(len(self.apply(plan)), 2)
+        self.assertEqual(personal.read_text(), '# Personal rules\n')
+        self.assertFalse((outside / 'copilot-instructions.md').exists())
+
+    def test_linked_client_files_share_one_reviewed_append(self):
+        alias = self.project / 'CLAUDE.md'
+        alias.symlink_to('AGENTS.md')
+        plan = self.local_plan()
+        path = godmode.home_path(self.project / 'AGENTS.md')
+        shared = [row for row in plan['targets'] if row['path'] == path]
+        self.assertEqual(len(shared), 1)
+        self.assertEqual(set(shared[0]['name'].split(' / ')), {'Claude Code', 'Codex', 'OpenCode'})
+        self.assertEqual(self.bridge.call({'action': 'agents_apply', 'id': plan['id'],
+                                          'targets': [path]})['added'], [path])
+        self.assertTrue(alias.is_symlink())
+        self.assertEqual(alias.read_bytes().count(b'godmode:start'), 1)
+        self.assertEqual(self.apply(self.local_plan()).count(path), 0)
+
+    def test_print_modes_distinguish_repo_setup_task_guidance_and_the_file_block(self):
+        def output(*flags):
+            result = subprocess.run([sys.executable, str(REPO / 'tests/engine_fixture.py'),
+                                     str(REPO / 'godmode.py'), 'agents', *flags],
+                                    capture_output=True, check=True, stdin=subprocess.DEVNULL, text=True)
+            self.assertEqual(result.stderr, '')
+            return result.stdout
+
+        block = output('--local')
+        self.assertTrue(block.startswith('<!-- godmode:start -->'))
+        self.assertIn('godmode active --command', block)
+        prompt = output('--local', '--print')
+        self.assertEqual(output('--print', '--local'), prompt)
+        request, separator, _ = prompt.partition(block)
+        self.assertEqual(separator, block)
+        self.assertRegex(request.lower(), r'(this|current) (repo|project|directory)')
+        self.assertRegex(request.lower(), r'append|add')
+        self.assertRegex(request.lower(), r'preserv|keep|intact')
+        self.assertRegex(request.lower(), r'already|duplicat')
+        self.assertIn('global instructions', request.lower())
+        self.assertIn('AGENTS.md', request)
+        for private in (str(self.home), '--home ', '--env ', '--context ', 'Command path:'):
+            self.assertNotIn(private, prompt)
+        self.assertEqual(self.local_plan()['repo_prompt'], prompt)
+        task = output('--print')
+        self.assertIn('--env default --context -', task)
+        self.assertNotIn('<!-- godmode:start -->', task)
+        config = self.home / '.godmode'
+        config.mkdir(exist_ok=True)
+        (config / 'active.json').write_text('broken synthetic loadout')
+        self.assertEqual(output('--local', '--print'), prompt)
+        self.assertEqual(list(self.project.iterdir()), [])
+
+    def test_clipboard_receives_the_previewed_repo_prompt_without_installing(self):
+        target = self.project / 'AGENTS.md'
+        original = b'# Keep my rules\r\n'
+        target.write_bytes(original)
+        personal = self.home / '.codex/AGENTS.md'
+        personal.parent.mkdir()
+        personal.write_bytes(original)
+        for scope in ('global', 'local'):
+            with self.subTest(scope=scope):
+                plan = self.bridge.call({'action': 'agents_plan', 'scope': scope})
+                self.assertNotEqual(plan['repo_prompt'], plan['copy_block'])
+                with mock.patch.dict(vars(godmode), clipboard=lambda: ['/synthetic/clipboard']), \
+                        mock.patch('godmode_bridge.subprocess.run') as copier:
+                    copied = self.bridge.call({'action': 'copy_agent', 'id': plan['id'], 'kind': 'repo'})
+                    self.assertTrue(copied['copied'])
+                    self.assertEqual(copier.call_args.kwargs['input'], plan['repo_prompt'].encode())
+                self.assertEqual(target.read_bytes(), original)
+                self.assertEqual(personal.read_bytes(), original)
+                self.assertEqual(list(self.project.iterdir()), [target])
+
+    def test_plain_local_choice_previews_only_the_selected_file(self):
+        env = {'HOME': str(self.home), 'PATH': os.environ.get('PATH', '/usr/bin:/bin'),
+               'TERM': 'xterm-256color', 'SHELL': '/bin/sh'}
+        session = Terminal([sys.executable, str(REPO / 'tests/engine_fixture.py'), str(REPO / 'godmode.py'),
+                            '--plain', 'agents', '--local'], env, cwd=self.project)
+        self.addCleanup(session.close)
+        session.expect('2. Codex / OpenCode')
+        session.send(b'2\r')
+        session.expect('These files will be created:')
+        session.expect('Add to agent files')
+        preview = plain(session.capture).split('These files will be created:')[-1]
+        self.assertIn('packages/application/AGENTS.md', preview)
+        self.assertNotIn('.github/copilot-instructions.md', preview)
+        self.assertEqual(list(self.project.iterdir()), [])
+        session.send(b'\r')
+        session.done()
+        target = self.project / 'AGENTS.md'
+        self.assertEqual(list(self.project.iterdir()), [target])
+        self.assertIn('godmode help', target.read_text())
 
 
 class AgentDiffTerminalTests(unittest.TestCase):

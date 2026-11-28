@@ -171,7 +171,7 @@ func (m *model) enterHome() tea.Cmd {
 	case "field":
 		m.editProfileField(item.index)
 	case "agents":
-		m.loadAgents()
+		m.loadAgents(false)
 	case "active":
 		m.startActive()
 	case "settings":

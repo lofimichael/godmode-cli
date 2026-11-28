@@ -113,7 +113,9 @@ func selectRoute(args []string) route {
 	switch r.command {
 	case "onboard", "init":
 		r.command, r.interactive = "home", len(words) == 1
-	case "intro", "profile", "agents", "faq", "settings":
+	case "agents":
+		r.interactive = len(words) == 1 || (len(words) == 2 && r.arg == "--local")
+	case "intro", "profile", "faq", "settings":
 		r.interactive = len(words) == 1
 	case "loadout", "setup":
 		r.command = "loadout"
