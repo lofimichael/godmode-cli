@@ -70,7 +70,7 @@ class ExperienceHelp(unittest.TestCase):
         connection = ' '.join(dict(entries)['What do agent instructions change?'])
         self.assertIn('fresh agent session', connection)
         self.assertIn('task already running', connection)
-        self.assertIn('does not install an agent or detect project instruction files', connection)
+        self.assertIn('godmode agents --local', connection)
 
     def test_faq_resolves_explicit_home_without_reading_secrets(self):
         with tempfile.TemporaryDirectory() as directory:

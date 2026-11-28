@@ -41,7 +41,7 @@ def write_pty(master, data, drain, timeout):
 
 
 class Terminal:
-    def __init__(self, command, env, cols=110, rows=36):
+    def __init__(self, command, env, cols=110, rows=36, cwd=None):
         self.master, self.slave = os.openpty()
         os.set_blocking(self.master, False)
         self.original = termios.tcgetattr(self.slave)
@@ -60,7 +60,7 @@ class Terminal:
         # The harness must not create files that preservation tests attribute to
         # the command under test. -B affects this wrapper, not the child command.
         self.process = subprocess.Popen([sys.executable, '-B', '-c', wrapper, *command], stdin=self.slave, stdout=self.slave,
-                                        stderr=self.slave, env=env,
+                                        stderr=self.slave, env=env, cwd=cwd,
                                         preexec_fn=controlling_terminal)
 
     def drain(self, timeout=0.05):

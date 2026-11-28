@@ -1,6 +1,6 @@
 # Command reference
 
-These commands cover Godmode v0.22.1. Run `godmode --help` for the installed command list or `godmode help COMMAND` for most commands. In the examples below, replace uppercase placeholders with your own names or command.
+These commands cover Godmode v0.23.0. Run `godmode --help` for the installed command list or `godmode help COMMAND` for most commands. In the examples below, replace uppercase placeholders with your own names or command.
 
 ## Open and inspect
 
@@ -40,8 +40,10 @@ Keep credentials out of command arguments and chat. For an account check, run a 
 | `godmode profile get FIELD` | Print one field. An unset field returns exit status 1. |
 | `godmode profile set FIELD`, `godmode profile set FIELD --stdin` | Set a field through a visible prompt or from stdin. |
 | `godmode profile unset FIELD` | Remove a field. |
-| `godmode agents` | Copy the selected task note or review additions to detected agent files. |
+| `godmode agents` | Copy the selected task note or choose where to save instructions for future sessions. |
+| `godmode agents --local` | Review instruction files in the current directory. Run from the repository root for repository-wide instructions. |
 | `godmode agents --print` | Print the note scoped to the selected loadout. |
+| `godmode agents --local --print` | Print a prompt asking the agent to save a portable note in its repository’s instruction file. |
 
 See [Profile](PROFILE.md) for field names and [Agent instructions](AGENT_SETUP.md) for the review and verification steps.
 
