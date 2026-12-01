@@ -168,7 +168,7 @@ func TestDashboardAgentFileStatusAndFirstKeyInstruction(t *testing.T) {
 	for _, size := range [][2]int{{40, 18}, {80, 24}} {
 		m = send(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		view := ansi.Strip(m.View().Content)
-		if !strings.Contains(view, "0 files") || !strings.Contains(view, "then paste") {
+		if !strings.Contains(view, "0 global") || !strings.Contains(view, "godmode on") {
 			t.Fatalf("empty Home lost agent status or its first step: %s", view)
 		}
 	}
@@ -177,11 +177,11 @@ func TestDashboardAgentFileStatusAndFirstKeyInstruction(t *testing.T) {
 		t.Fatal("a manual marker advertised an installed instruction file")
 	}
 	m.state.Progress.Agents = []string{"Claude Code"}
-	if m.agentNoteStatus(false) != "Claude Code · 1 file" {
+	if m.agentNoteStatus(false) != "Claude Code · 1 global file" {
 		t.Fatal("the agent file with an existing instruction block wasn't counted")
 	}
 	m.state.Progress.Agents = append(m.state.Progress.Agents, "Codex")
-	if m.agentNoteStatus(true) != "Claude Code +1" || m.agentNoteStatus(false) != "Claude Code +1 · 2 files" {
+	if m.agentNoteStatus(true) != "Claude Code +1" || m.agentNoteStatus(false) != "Claude Code +1 · 2 global files" {
 		t.Fatal("multiple agent files lost their identity or count")
 	}
 	m.state.Progress.Errors = []string{"agents"}
@@ -192,6 +192,7 @@ func TestDashboardAgentFileStatusAndFirstKeyInstruction(t *testing.T) {
 
 func TestInstructionsGiveAnExampleForTheSelectedLoadout(t *testing.T) {
 	m := create(t, dashboardFixture(t), "agents", "")
+	m.selected = agentChat
 	if !strings.Contains(ansi.Strip(m.View().Content), "Stripe account") {
 		t.Fatal("chooser lacks a task for the saved provider")
 	}

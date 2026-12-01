@@ -127,8 +127,10 @@ def doctor_report(store, profile, api, home=None):
     try:
         targets = api['agent_targets']()
         count = sum(bool(target['added']) for target in targets)
-        add('Agents', 'ok' if count else 'warn', str(count) + ' agent files contain Godmode instructions.',
-            None if count else prefix + ' agents')
+        project = api['installed_project_notes']()
+        found = bool(count or project)
+        detail = '%d project and %d user-wide instruction files contain Godmode notes.' % (len(project), count)
+        add('Agents', 'ok' if found else 'warn', detail, None if found else prefix + ' on')
     except (ValueError, OSError):
         add('Agents', 'error', 'An agent instruction file cannot be checked.', prefix + ' agents')
     try:

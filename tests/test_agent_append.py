@@ -220,7 +220,7 @@ class AgentDirectoryTests(unittest.TestCase):
         self.assertFalse((self.project / '.github').exists())
         self.assertEqual(target.read_bytes(), original)
         added = self.apply(plan)
-        paths = [self.project / name for name in ('CLAUDE.md', 'AGENTS.md', 'GEMINI.md',
+        paths = [self.project / name for name in ('.claude/rules/godmode.md', 'AGENTS.md', 'GEMINI.md',
                                                   '.github/copilot-instructions.md')]
         self.assertEqual(set(added), {godmode.home_path(path) for path in paths})
         self.assertEqual(len(added), len(paths))
@@ -358,6 +358,84 @@ class AgentDirectoryTests(unittest.TestCase):
         self.assertEqual(list(self.project.iterdir()), [target])
         self.assertIn('godmode help', target.read_text())
 
+    def test_plain_back_from_repo_preview_restores_each_parent_and_writes_nothing(self):
+        env = {'HOME': str(self.home), 'PATH': os.environ.get('PATH', '/usr/bin:/bin'),
+               'TERM': 'xterm-256color', 'SHELL': '/bin/sh'}
+        session = Terminal([sys.executable, str(REPO / 'tests/engine_fixture.py'), str(REPO / 'godmode.py'),
+                            '--plain', 'agents'], env, cwd=self.project)
+        self.addCleanup(session.close)
+        session.expect('1. Set up this project')
+        session.send(b'\r')
+        session.expect('Agent files in this project')
+        session.expect('All files in this project')
+        session.send(b'2\r')
+        session.expect('Agent instructions in this project')
+        session.expect('~/repo/AGENTS.md')
+        session.back_to('Agent files in this project')
+        session.back_to('Set up this project')
+        session.send(b'\x1b')
+        session.done()
+        self.assertFalse((self.repo / 'AGENTS.md').exists())
+        self.assertEqual(list(self.project.iterdir()), [])
+
+    def test_plain_menu_directory_setup_scoped_cleanup_and_live_guide(self):
+        command = [sys.executable, str(REPO / 'tests/engine_fixture.py'), str(REPO / 'godmode.py'),
+                   '--plain', 'agents']
+        env = {'HOME': str(self.home), 'PATH': '/usr/bin:/bin', 'TERM': 'dumb', 'SHELL': '/bin/sh'}
+        session = Terminal(command, env, cols=80, rows=24, cwd=self.project)
+        self.addCleanup(session.close)
+        session.expect('5. Add in this directory')
+        session.send(b'5\r')
+        session.expect('Agent files in this directory')
+        session.send(b'2\r')
+        session.expect('~/repo/packages/application/AGENTS.md')
+        session.expect('Add to agent files')
+        session.send(b'\r')
+        session.done()
+
+        local = self.project / 'AGENTS.md'
+        self.assertIn(godmode.AGENT_START, local.read_text())
+        repo = self.repo / 'AGENTS.md'
+        global_note = self.home / '.codex' / 'AGENTS.md'
+        global_note.parent.mkdir()
+        prefix = b'Existing instructions.\n\n'
+        repo.write_bytes(prefix + godmode.agent_block(local=True).encode())
+        global_note.write_bytes(prefix + godmode.agent_block().encode())
+        notes = {local: local.read_bytes(), repo: repo.read_bytes(), global_note: global_note.read_bytes()}
+        session = Terminal(command, env, cols=80, rows=24, cwd=self.project)
+        self.addCleanup(session.close)
+        session.expect('10. Engineering explanations')
+
+        def enter(number, expected):
+            mark = len(session.capture)
+            session.send(str(number).encode() + b'\r')
+            session.after(mark, expected)
+
+        enter(9, 'Automatic explanations are off.')
+        session.back_to('9. View agent guide')
+        enter(10, '1. Off: current')
+        session.back_to('9. View agent guide')
+        self.assertFalse((self.home / '.godmode' / 'ui.json').exists())
+        enter(10, '3. Manim animation')
+        enter(3, '9. View agent guide')
+        enter(9, 'The user chose Manim.')
+        session.back_to('9. View agent guide')
+        enter(10, '3. Manim animation: current')
+        enter(1, '9. View agent guide')
+
+        for number, target in ((6, repo), (7, local), (8, global_note)):
+            enter(number, '1. Preview affected files')
+            shown = godmode.home_path(target)
+            enter('', 'Would remove the Godmode block from ' + shown)
+            self.assertEqual({path: path.read_bytes() for path in notes}, notes)
+            enter('', '1. Preview affected files')
+            enter(2, 'Removed the Godmode block from ' + shown)
+            notes[target] = b'' if target == local else prefix
+            self.assertEqual({path: path.read_bytes() for path in notes}, notes)
+            enter('', '9. View agent guide')
+        session.send(b'\x1b')
+        session.done()
+
 
 class AgentDiffTerminalTests(unittest.TestCase):
     def setUp(self):
@@ -376,9 +454,15 @@ class AgentDiffTerminalTests(unittest.TestCase):
         self.addCleanup(terminal.close)
         return terminal
 
+    def global_agents(self, **kwargs):
+        terminal = self.terminal('agents', **kwargs)
+        terminal.expect('Add for all projects')
+        terminal.send(b'\x1b[B\x1b[B\r')
+        return terminal
+
     def test_diff_preview_groups_changes_and_appends_only_after_enter(self):
         before = self.existing.read_bytes()
-        session = self.terminal('agents')
+        session = self.global_agents()
         session.expect('These files will be created:')
         session.expect('These files will be modified:')
         session.expect('Add to agent files Claude Code and Codex')
@@ -393,7 +477,7 @@ class AgentDiffTerminalTests(unittest.TestCase):
         self.assertEqual(self.existing.read_bytes().count(b'\r\n'), self.existing.read_bytes().count(b'\n'))
 
     def test_preview_edit_race_preserves_later_user_content(self):
-        session = self.terminal('agents')
+        session = self.global_agents()
         session.expect('Add to agent files Claude Code and Codex')
         self.existing.write_bytes(b'Edited while reviewing\n')
         session.send(b'\r')
@@ -402,11 +486,12 @@ class AgentDiffTerminalTests(unittest.TestCase):
         self.assertEqual(self.existing.read_bytes(), b'Edited while reviewing\n')
 
     def test_narrow_preview_cannot_write_unseen_note(self):
-        session = self.terminal('agents', cols=40, rows=12)
+        session = self.global_agents(cols=40, rows=12)
         session.expect('Enlarge the terminal')
         session.send(b'\r')
         session.settle(.1)
         self.assertFalse((self.root / '.claude/rules/godmode.md').exists())
+        session.back_to('Set up this project')
         session.send(b'\x1b')
         session.done()
 
@@ -414,13 +499,14 @@ class AgentDiffTerminalTests(unittest.TestCase):
         self.existing.unlink()
         for folder in ('.gemini', '.copilot', '.config/opencode'):
             (self.root / folder).mkdir(parents=True)
-        session = self.terminal('agents', cols=80, rows=24)
+        session = self.global_agents(cols=80, rows=24)
         session.expect('Add to agent files 5 agents')
         screen = '\n'.join(Screen(80).feed(session.capture).lines())
         for text in ('These files will be created:', '~/.claude/rules/godmode.md', '~/.codex/AGENTS.md',
                      '~/.gemini/GEMINI.md', '~/.copilot/copilot-instructions.md',
                      '~/.config/opencode/AGENTS.md', '+ <!-- godmode:start -->', '+ <!-- godmode:end -->'):
             self.assertIn(text, screen)
+        session.back_to('Set up this project')
         session.send(b'\x1b')
         session.done()
 

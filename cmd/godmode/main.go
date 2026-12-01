@@ -115,7 +115,7 @@ func selectRoute(args []string) route {
 		r.command, r.interactive = "home", len(words) == 1
 	case "agents":
 		r.interactive = len(words) == 1 || (len(words) == 2 && r.arg == "--local")
-	case "intro", "profile", "faq", "settings":
+	case "on", "intro", "profile", "faq", "settings":
 		r.interactive = len(words) == 1
 	case "loadout", "setup":
 		r.command = "loadout"
@@ -171,6 +171,10 @@ func run(args []string) int {
 	// Completed writes have already returned before their quit command.
 	client.Abort()
 	client.Close()
+	if errors.Is(err, ui.ErrProjectPickerStartup) {
+		fmt.Fprintln(os.Stderr, "Godmode could not load the dashboard. Opening project setup in plain mode.")
+		return core.Run(append([]string{"--plain"}, args...))
+	}
 	var external *ui.CommandExit
 	if errors.As(err, &external) {
 		r.context, r.environment = external.Context, external.Environment
@@ -180,9 +184,7 @@ func run(args []string) int {
 		if r.environment == "" {
 			r.environment = "default"
 		}
-	}
-	if errors.Is(err, ui.ErrUpdate) {
-		return core.Run(selectedArgs(r, "update"))
+		return core.Run(selectedArgs(r, external.Args...))
 	}
 	var receipt *ui.ReceiptExit
 	if errors.As(err, &receipt) {
@@ -199,7 +201,7 @@ func run(args []string) int {
 	return 0
 }
 
-func selectedArgs(r route, command string) []string {
+func selectedArgs(r route, command ...string) []string {
 	args := []string{}
 	if r.home != "" {
 		args = append(args, "--home", r.home)
@@ -210,7 +212,7 @@ func selectedArgs(r route, command string) []string {
 	if r.environment != "" {
 		args = append(args, "--env", r.environment)
 	}
-	return append(args, command)
+	return append(args, command...)
 }
 
 func main() { os.Exit(run(os.Args[1:])) }

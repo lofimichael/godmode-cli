@@ -1,4 +1,4 @@
-"""Direct Motion settings use only isolated, nonsecret UI preference files."""
+"""Direct settings use only isolated, nonsecret UI preference files."""
 import importlib.util
 import json
 import os
@@ -44,11 +44,65 @@ class SettingsCommandTests(unittest.TestCase):
             self.assertIn('Motion: ' + value, saved.stdout)
             result = self.run_cli('--plain', 'settings', '--json')
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(json.loads(result.stdout), {'motion': expected, 'path': str(self.home / 'ui.json')})
+            self.assertEqual(json.loads(result.stdout), {'motion': expected, 'explanations': 'off',
+                                                          'path': str(self.home / 'ui.json')})
             self.assertEqual(json.loads((self.home / 'ui.json').read_text()), {'motion': expected})
         self.assertEqual((self.home / 'ui.json').stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.home.stat().st_mode & 0o777, 0o700)
         self.assertEqual({path.name for path in self.home.iterdir()}, {'ui.json'})
+
+    def test_explanations_follow_current_preference_without_reinstalling_instructions(self):
+        result = self.run_cli('settings', 'explanations')
+        self.assertEqual((result.returncode, result.stdout), (0, 'off\n'))
+        before = self.run_cli('agents', '--local', '--print').stdout
+        self.assertFalse(self.home.exists())
+        self.assertIn('explicitly asks for Godmode in this task', before)
+        self.assertIn('godmode help', before)
+        self.assertNotIn(str(self.root), before)
+        private = self.run_cli('agents', '--print').stdout
+        self.assertIn('explicitly asks for Godmode in this task', private)
+        self.assertIn('--env default --context - help', private)
+        for mode in ('mermaid', 'manim', 'off'):
+            with self.subTest(mode=mode):
+                saved = self.run_cli('settings', 'explanations', mode)
+                self.assertEqual((saved.returncode, saved.stdout), (0, mode + '\n'), saved.stderr)
+                result = self.run_cli('help')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.run_cli('agents', '--local', '--print').stdout, before)
+                self.assertEqual(self.run_cli('agents', '--print').stdout, private)
+                self.assertEqual(json.loads(self.run_cli('settings', '--json').stdout)['explanations'], mode)
+                if mode == 'off':
+                    self.assertIn('Automatic explanations are off', result.stdout)
+                    self.assertNotIn('Mermaid diagram', result.stdout)
+                else:
+                    for expected in ('Explain the whole job', 'Mermaid diagram', 'gotchas', 'next steps',
+                                     'verified in a sandbox or production',
+                                     'plain-text walkthrough', 'Do not download tools or upload'):
+                        self.assertIn(expected, result.stdout)
+                if mode == 'manim':
+                    self.assertIn('working local Manim renderer', result.stdout)
+                    self.assertIn('inspect the rendered', result.stdout)
+                else:
+                    self.assertNotIn('Manim', result.stdout)
+
+    def test_invalid_explanation_inputs_preserve_preferences_and_fail_closed(self):
+        self.assertEqual(self.run_cli('settings', 'explanations', 'mermaid').returncode, 0)
+        path = self.home / 'ui.json'
+        before = path.read_bytes()
+        for args in [('explanations', 'synthetic_PRIVATE_INPUT'), ('explanations', 'off', 'extra')]:
+            result = self.run_cli('settings', *args)
+            self.assertEqual(result.returncode, 2)
+            self.assertNotIn('synthetic_PRIVATE_INPUT', result.stdout + result.stderr)
+            self.assertEqual(path.read_bytes(), before)
+        for invalid in ('not-a-mode', False, {}):
+            path.write_text(json.dumps({'motion': False, 'explanations': invalid}))
+            before = path.read_bytes()
+            self.assertEqual(self.run_cli('settings', 'motion', 'on').returncode, 2)
+            guide = self.run_cli('help')
+            self.assertEqual(guide.returncode, 0, guide.stderr)
+            self.assertIn('Automatic explanations are off', guide.stdout)
+            self.assertNotIn('Manim', guide.stdout)
+            self.assertEqual(path.read_bytes(), before)
 
     def test_unknown_arguments_do_not_write_or_echo_input(self):
         for args in [('unknown',), ('motion',), ('motion', 'synthetic_PRIVATE_INPUT'),

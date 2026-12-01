@@ -103,6 +103,11 @@ class Terminal:
     def send(self, data):
         write_pty(self.master, data, lambda: self.drain(0), timeout=10)
 
+    def back_to(self, text):
+        mark = len(self.capture)
+        self.send(b'\x1b')
+        self.after(mark, text)
+
     def paste(self, text):
         self.send(b'\x1b[200~' + text.encode() + b'\x1b[201~')
 

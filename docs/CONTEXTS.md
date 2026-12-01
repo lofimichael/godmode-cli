@@ -47,7 +47,7 @@ godmode --env acme-test --context acme run \
   STRIPE_API_KEY=STRIPE_TEST_SECRET_KEY -- stripe balance retrieve
 ```
 
-The final command requires the Stripe CLI and a saved test key. `godmode active --command` prints the prefix for the current pair. Installed global agent instructions are generic. Use the scoped note when an ongoing task needs a specific account.
+The final command requires the Stripe CLI and a saved test key. `godmode active --command` prints the prefix for the current pair. Project and user-wide agent notes follow the active loadout when you ask for Godmode. Use the scoped task note when an ongoing task needs a specific account. Moving from the sandbox to production requires fresh authorization.
 
 Godmode resolves keys and business facts independently.
 

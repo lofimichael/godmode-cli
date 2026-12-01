@@ -10,7 +10,48 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-var settingsNames = []string{"Motion", "Check local files", "Update Godmode", "Replay intro", "Back"}
+var settingsNames = []string{"Motion", "Check local files", "Update Godmode", "Replay intro", "Engineering explanations", "Agent instructions", "Back"}
+var explanationModes = []string{"off", "mermaid", "manim"}
+var explanationNames = []string{"Off", "Mermaid diagram", "Manim animation", "Back"}
+var removalChoices = []string{"Preview affected files", "Remove matching instructions", "Back"}
+var removalScopes = [...]struct{ id, files string }{
+	{"repo", "the repository root, or this directory outside Git"},
+	{"local", "the exact directory where you started Godmode"},
+	{"global", "your user-wide agent files"},
+}
+
+func (m model) removalArgs() []string {
+	scope := removalScopes[m.removalScope].id
+	if scope == "repo" {
+		return []string{"off"}
+	}
+	return []string{"off", "--" + scope}
+}
+
+func (m *model) previewRemoval() {
+	var report struct{ Lines []string }
+	if m.call("agents_off_preview", map[string]any{"scope": removalScopes[m.removalScope].id}, &report) {
+		m.removalReports[m.removalScope] = report.Lines
+		m.page, m.scroll = "off_preview", 0
+	}
+}
+
+func (m model) explanationMode() string {
+	if m.state.Preferences.Explanations == "" {
+		return "off"
+	}
+	return m.state.Preferences.Explanations
+}
+
+func (m *model) loadExplanationChoices() {
+	m.page, m.selected = "explanations", 0
+	for i, mode := range explanationModes {
+		if mode == m.explanationMode() {
+			m.selected = i
+			break
+		}
+	}
+}
 
 type setupPair struct{ Environment, Context string }
 
@@ -124,8 +165,8 @@ func (m model) scopeLines() []string {
 	return rows
 }
 
-func (m *model) external(command error) tea.Cmd {
-	m.outcome = &CommandExit{Command: command, Context: m.state.Context, Environment: m.state.Environment}
+func (m *model) external(args ...string) tea.Cmd {
+	m.outcome = &CommandExit{Args: args, Context: m.state.Context, Environment: m.state.Environment}
 	m.quitting = true
 	return tea.Quit
 }

@@ -163,7 +163,7 @@ class NfoIdentityTests(unittest.TestCase):
                 selected('Agent instructions')
                 mark = len(terminal.capture)
                 terminal.send(b'\r')
-                terminal.after(mark, 'No agent folders found.')
+                terminal.after(mark, 'Set up this project')
                 terminal.send(b'\x1b')
                 selected('Agent instructions')
                 terminal.send(b'help')

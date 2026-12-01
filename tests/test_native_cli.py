@@ -83,8 +83,8 @@ class NativeCLI(unittest.TestCase):
                               text=True, capture_output=True)
 
     def open_agent_files(self, terminal, selection=0):
-        terminal.expect('Copy instructions for chat')
-        terminal.send(b'\x1b[B\r')
+        terminal.expect('Add for all projects')
+        terminal.send(b'\x1b[B' * 4 + b'\r')
         terminal.expect_screen('All detected agents')
         terminal.send(b'\x1b[B' * selection + b'\r')
 
@@ -180,7 +180,7 @@ class NativeCLI(unittest.TestCase):
                 terminal = self.tty(*route, cwd=project, cols=110, rows=40)
                 if route == ('agents',):
                     terminal.expect_screen('Add in this directory')
-                    terminal.send(b'\x1b[B\x1b[B\r')
+                    terminal.send(b'\x1b[B' * 3 + b'\r')
                 terminal.expect_screen('All files in this directory')
                 terminal.expect_screen('Codex / OpenCode')
                 terminal.send(b'\x1b[B\r')
@@ -234,9 +234,9 @@ class NativeCLI(unittest.TestCase):
                 terminal = self.tty('agents', cwd=project, cols=110, rows=40)
                 terminal.expect_screen('Copy repo setup prompt')
                 if route == 'menu':
-                    terminal.send(b'\x1b[B' * 3 + b'\r')
+                    terminal.send(b'\x1b[B' * 2 + b'\r')
                 else:
-                    terminal.send(b'\r')
+                    terminal.send(b'\x1b[B\r')
                     terminal.expect_screen('--env default --context -')
                     terminal.send(b'\t')
                 terminal.expect_screen('<!-- godmode:start -->')
@@ -255,6 +255,174 @@ class NativeCLI(unittest.TestCase):
                 copied.unlink()
                 self.assertEqual(list(project.iterdir()), [])
                 self.assertEqual(personal.read_text(), '# Personal rules\n')
+
+    def test_repo_setup_from_nested_directory_preserves_global_note(self):
+        repo = self.root / 'project'
+        nested = repo / 'nested'
+        nested.mkdir(parents=True)
+        (repo / '.git').mkdir()
+        local = repo / 'AGENTS.md'
+        local.write_text('# Project rules\n')
+        personal = self.root / '.codex' / 'AGENTS.md'
+        personal.parent.mkdir()
+        old = self.command('agents')
+        self.assertEqual(old.returncode, 0, old.stderr)
+        prefix = b'# Personal rules\n\n'
+        personal.write_bytes(prefix + old.stdout.encode())
+        before = personal.read_bytes()
+
+        session = self.tty('on', cwd=nested, cols=110, rows=40)
+        session.expect_screen('Agent files in this project')
+        session.send(b'\x1b[B\r')
+        session.expect_screen('project/AGENTS.md')
+        session.expect_screen('<!-- godmode:end -->')
+        self.assertEqual(local.read_text(), '# Project rules\n')
+        session.send(b'\r')
+        session.expect_screen('Added to 1 file.')
+        session.expect_screen('Agent files in this project')
+        session.send(b'\x03')
+        session.done(130)
+        project_note = local.read_bytes()
+        self.assertTrue(project_note.startswith(b'# Project rules\n'))
+        self.assertEqual(project_note.count(b'<!-- godmode:start -->'), 1)
+        self.assertEqual(personal.read_bytes(), before)
+        self.assertEqual(list(nested.iterdir()), [])
+
+    def test_settings_preview_then_remove_project_directory_and_global(self):
+        project = self.root / 'project'
+        nested = project / 'nested'
+        personal = self.root / '.codex'
+        nested.mkdir(parents=True)
+        personal.mkdir()
+        (project / '.git').mkdir()
+        note = self.command('agents', '--local')
+        self.assertEqual(note.returncode, 0, note.stderr)
+        block = note.stdout.encode()
+        edited = block.replace(b'## Godmode', b'## My edited note')
+        prefix = b'# User rules\n\n'
+        scopes = (
+            (5, 'Remove from this project', 'godmode off', project / 'AGENTS.md', project / 'CLAUDE.md'),
+            (6, 'Remove from this directory', 'godmode off --local', nested / 'AGENTS.md', nested / 'CLAUDE.md'),
+            (7, 'Remove global instructions', 'godmode off --global', personal / 'AGENTS.md',
+             personal / 'AGENTS.override.md'),
+        )
+        expected = {}
+        for _, _, _, managed, custom in scopes:
+            expected[managed], expected[custom] = prefix + block, prefix + edited
+        for path, data in expected.items():
+            path.write_bytes(data)
+
+        for index, label, command, managed, custom in scopes:
+            with self.subTest(scope=label):
+                session = self.tty('settings', cwd=nested, cols=110, rows=40)
+                session.expect_screen('Engineering explanations')
+                session.send(b'\x1b[B' * 5 + b'\r')
+                session.expect_screen('Set up this project')
+                session.send(b'\x1b[B' * index + b'\r')
+                session.expect_screen(label)
+                session.expect_screen(command + ' --dry-run')
+                session.send(b'\r')
+                session.expect_screen('Removal preview')
+                self.assertIsNone(session.process.poll())
+                shown = '~/' + str(managed.relative_to(self.root))
+                kept = '~/' + str(custom.relative_to(self.root))
+                session.expect_screen('Would remove the Godmode block from ' + shown)
+                session.expect_screen('Kept ' + kept)
+                preview = session.screen_text()
+                for path, data in expected.items():
+                    self.assertEqual(path.read_bytes(), data)
+                    if path not in (managed, custom):
+                        self.assertNotIn('~/' + str(path.relative_to(self.root)), preview)
+                session.send(b'\x1b' if index == 7 else b'\r')
+                session.expect_screen('❯ Preview affected files')
+                session.expect_screen(command + ' --dry-run')
+                session.send(b'\x1b[B')
+                session.expect_screen('❯ Remove matching instructions')
+                session.send(b'\r')
+                session.done(1)  # The customized file in this scope was kept.
+                self.assertIn('Removed the Godmode block from ' + shown, plain(session.capture))
+                expected[managed] = prefix
+                for path, data in expected.items():
+                    self.assertEqual(path.read_bytes(), data)
+
+    def test_project_setup_survives_a_broken_saved_loadout(self):
+        state = self.home / 'active.json'
+        original = b'{broken synthetic loadout\n'
+        state.write_bytes(original)
+        repo = self.root / 'project'
+        nested = repo / 'package'
+        nested.mkdir(parents=True)
+        (repo / '.git').mkdir()
+        session = self.tty('on', cwd=nested)
+        session.expect('Opening project setup in plain mode.')
+        session.expect('2. Codex / OpenCode')
+        session.send(b'2\r')
+        session.expect('These files will be created:')
+        session.expect('~/project/AGENTS.md')
+        session.expect('Add to agent files')
+        self.assertFalse((repo / 'AGENTS.md').exists())
+        session.send(b'\r')
+        session.done()
+        self.assertEqual((repo / 'AGENTS.md').read_bytes().count(b'<!-- godmode:start -->'), 1)
+        self.assertEqual(list(nested.iterdir()), [])
+        self.assertEqual(state.read_bytes(), original)
+
+    def test_settings_explanations_require_explicit_choice(self):
+        session = self.tty('settings', cols=80, rows=24)
+        session.expect_screen('Engineering explanations')
+        session.send(b'\x1b[B' * 4 + b'\r')
+        session.expect_screen('Mermaid diagram')
+        session.expect_screen('Manim animation')
+        session.expect_screen('Keep the usual task summary.')
+        session.send(b'\x1b[B')
+        session.expect_screen('Show a labeled diagram.')
+        session.expect_screen('plain-text walkthrough.')
+        session.send(b'\x1b[B')
+        session.expect_screen('short captioned video')
+        session.expect_screen('use Mermaid')
+        screen = ' '.join(session.screen_text().split())
+        for detail in ('verified results', 'gotchas and next steps', 'already installed tools',
+                       'keep the explanation on your device'):
+            self.assertIn(detail, screen)
+        self.assertFalse((self.home / 'ui.json').exists())
+        session.send(b'\x1b[A\r')
+        session.expect_screen('Engineering explanations saved.')
+        self.assertEqual(json.loads((self.home / 'ui.json').read_text())['explanations'], 'mermaid')
+        session.send(b'\x03')
+        session.done(130)
+
+        reopened = self.tty('settings', cols=110, rows=40)
+        reopened.expect_screen('Engineering explanations')
+        reopened.send(b'\x1b[B' * 4 + b'\r')
+        reopened.expect_screen('❯ Mermaid diagram')
+        reopened.send(b'\x1b[A\r')
+        reopened.expect_screen('Engineering explanations saved.')
+        reopened.send(b'\x03')
+        reopened.done(130)
+        self.assertEqual(json.loads((self.home / 'ui.json').read_text())['explanations'], 'off')
+
+    def test_agent_menu_opens_current_guide_and_configures_explanations(self):
+        session = self.tty('agents', cwd=self.root)
+        session.expect_screen('Set up this project')
+        session.send(b'e\r')
+        session.expect_screen('Manim animation')
+        session.send(b'\x1b[B\x1b[B\r')
+        session.expect_screen('Engineering explanations saved.')
+        session.expect_screen('View agent guide')
+        session.send(b'v\r')
+        session.expect_screen('godmode help')
+        session.expect_screen('only if the user explicitly asks')
+        session.send(b'\x1b[6~')
+        session.expect_screen('sandbox to production')
+        session.send(b'\x1b[6~')
+        session.expect_screen('The user chose Manim.')
+        self.assertIn('Mermaid fallback', session.screen_text())
+        session.send(b'\x1b[F')
+        session.expect_screen('Capture godmode active --command')
+        session.send(b'\x1b')
+        session.expect_screen('❯ View agent guide')
+        session.send(b'\x03')
+        session.done(130)
 
     def test_resize_hides_write_until_preview_fits(self):
         terminal = self.tty('set', 'DEMO_TOKEN')
@@ -382,7 +550,7 @@ class NativeCLI(unittest.TestCase):
         target.write_text(original)
         terminal = self.tty('--env', 'acme-test', '--context', 'acme', 'agents')
         terminal.expect('Copy instructions for chat')
-        terminal.send(b'\r')
+        terminal.send(b'\x1b[B\r')
         terminal.expect('--env acme-test')
         terminal.expect('c copy')
         terminal.send(b'\x1b')

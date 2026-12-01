@@ -71,15 +71,15 @@ func (m model) agentNoteStatus(compact bool) string {
 		if compact {
 			return name
 		}
-		return name + " · " + countLabel(n, "file")
+		return name + " · " + countLabel(n, "global file")
 	}
 	if m.state.Progress.ByHand {
 		return "Marked by hand"
 	}
 	if compact {
-		return "0 files"
+		return "0 global"
 	}
-	return "0 files with note"
+	return "0 global files"
 }
 
 func (m model) homeItems() []homeItem {
@@ -126,9 +126,9 @@ func (m model) homeItems() []homeItem {
 		items = append(items, homeItem{homeProfile, i, 0, "field", f.Label, value, help})
 	}
 	return append(items,
-		homeItem{section: homeTools, kind: "agents", name: "Agent instructions", status: m.agentNoteStatus(false), help: "Copy instructions for a chat or add them to an agent file."},
+		homeItem{section: homeTools, kind: "agents", name: "Agent instructions", status: m.agentNoteStatus(false), help: "Set up this repository or manage agent instructions."},
 		homeItem{section: homeTools, kind: "active", name: "Switch loadout", help: "Choose a key environment and profile."},
-		homeItem{section: homeTools, kind: "settings", name: "Settings", help: "Appearance, local file checks and updates."},
+		homeItem{section: homeTools, kind: "settings", name: "Settings", help: "Agent behavior, appearance, local file checks and updates."},
 		homeItem{section: homeTools, kind: "faq", name: "Help", help: "Quickstart and common questions."},
 		homeItem{section: homeTools, kind: "exit", name: "Exit", help: "Return to your terminal."},
 	)
@@ -171,7 +171,7 @@ func (m *model) enterHome() tea.Cmd {
 	case "field":
 		m.editProfileField(item.index)
 	case "agents":
-		m.loadAgents(false)
+		m.openAgentMenu()
 	case "active":
 		m.startActive()
 	case "settings":
@@ -386,9 +386,9 @@ func (m model) homeView() []string {
 		}
 	}
 	if firstStep && current.section == homeProviders {
-		message := "Add a key, then paste the note in chat"
+		message := "Add a key, then run godmode on"
 		if wide {
-			message = "Add a provider key, then paste Agent instructions into your agent chat."
+			message = "Add a provider key, then run godmode on in your project."
 		}
 		if m.state.Progress.ByHand || len(m.state.Progress.Agents) > 0 {
 			message = "Choose a provider to add your first key."

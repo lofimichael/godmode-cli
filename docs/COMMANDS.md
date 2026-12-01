@@ -1,6 +1,6 @@
 # Command reference
 
-These commands cover Godmode v0.23.0. Run `godmode --help` for the installed command list or `godmode help COMMAND` for most commands. In the examples below, replace uppercase placeholders with your own names or command.
+These commands describe this checkout. Run `godmode --help` for the command list in your installation or `godmode help COMMAND` for help with a specific command. In the examples below, replace uppercase placeholders with your own names or command.
 
 ## Open and inspect
 
@@ -8,10 +8,10 @@ These commands cover Godmode v0.23.0. Run `godmode --help` for the installed com
 | --- | --- |
 | `godmode` | Open the terminal interface. |
 | `godmode --version` | Print the installed version. |
-| `godmode help` | Print the agent guide for the selected loadout, including saved key names. |
+| `godmode help` | Print the task guidance, saved explanation preference and key names for the selected loadout. |
 | `godmode faq` | Read local checks and troubleshooting help. |
 | `godmode intro` | Replay the welcome. |
-| `godmode doctor`, `godmode doctor --json` | Check the local install, selected files and detected agent notes. Failed checks return exit status 1. |
+| `godmode doctor`, `godmode doctor --json` | Check the local install, selected files, and project and user-wide agent instructions. Failed checks return exit status 1. |
 | `godmode source` | Print the embedded Python file engine. |
 | `godmode build-info` | Print compiler, dependencies and engine hash. |
 
@@ -40,12 +40,17 @@ Keep credentials out of command arguments and chat. For an account check, run a 
 | `godmode profile get FIELD` | Print one field. An unset field returns exit status 1. |
 | `godmode profile set FIELD`, `godmode profile set FIELD --stdin` | Set a field through a visible prompt or from stdin. |
 | `godmode profile unset FIELD` | Remove a field. |
-| `godmode agents` | Copy the selected task note or choose where to save instructions for future sessions. |
-| `godmode agents --local` | Review instruction files in the current directory. Run from the repository root for repository-wide instructions. |
+| `godmode on` | Choose an agent and review the note at the nearest Git root, or in the current directory outside Git. |
+| `godmode on AGENT` | Add the repo note directly for `claude`, `codex`, `gemini`, `copilot`, or `opencode`. |
+| `godmode on --print`, `godmode agents --local --print` | Print a prompt for the receiving agent to add the note in its own repository. |
+| `godmode agents` | Choose repo setup, a copyable prompt or user-wide instructions in a terminal. |
+| `godmode agents --local` | Review instruction files in the current directory, including a subdirectory inside a repository. |
 | `godmode agents --print` | Print the note scoped to the selected loadout. |
-| `godmode agents --local --print` | Print a prompt asking the agent to save a portable note in its repository’s instruction file. |
+| `godmode off` | Remove recognized blocks at the nearest Git root, or in the current directory outside Git. |
+| `godmode off --local` | Remove recognized blocks in this exact directory. |
+| `godmode off --global` | Remove recognized blocks from supported user-wide instruction files. |
 
-See [Profile](PROFILE.md) for field names and [Agent instructions](AGENT_SETUP.md) for the review and verification steps.
+Add `--dry-run` to any `off` command to list the files it would change. Review any file reported as **Kept**. See [Profile](PROFILE.md) for field names and [Agent instructions](AGENT_SETUP.md) for migration, removal and verification.
 
 ## Home and display settings
 
@@ -56,9 +61,11 @@ In the terminal UI, use the arrow keys to move, Enter to open, and Esc to go bac
 | `--home DIR` | Select a Godmode home. The default is `~/.godmode`. |
 | `--plain` | Use static text and numbered menus for this invocation. |
 | `--no-motion` | Disable animations for this invocation. |
-| `godmode settings` | Open Settings in a terminal or report the motion preference in plain mode. |
-| `godmode settings --json` | Read the stored motion preference and its path. |
+| `godmode settings` | Open Settings in the native interface, or read motion and explanation preferences in plain mode. |
+| `godmode settings --json` | Read motion, explanation mode and the path to `ui.json`. |
 | `godmode settings motion on`, `godmode settings motion off` | Save the motion preference. |
+| `godmode settings explanations` | Print the saved explanation mode. The default is `off`. |
+| `godmode settings explanations MODE` | Choose `mermaid`, `manim`, or `off` for the agent’s handoff after tasks that explicitly use Godmode. |
 
 `GODMODE_HOME` also selects a home. The older `GODMODE_CONFIG_DIR` alias still works. Use `GODMODE_PLAIN=1`, `GODMODE_NO_MOTION=1` or `NO_COLOR=1` for shell-wide display overrides.
 

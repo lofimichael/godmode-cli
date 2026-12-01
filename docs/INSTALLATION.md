@@ -83,6 +83,8 @@ godmode build-info
 
 ## Uninstall
 
+Before removing the executable, run `godmode off --dry-run` in each project where you enabled instructions. Review the paths and run `godmode off` to remove the recognized notes. Use `--local` for instructions in a specific subdirectory or `--global` for user-wide files. [Agent instruction cleanup](AGENT_SETUP.md#check-or-remove-it)
+
 To keep local data, remove the executable, updater, backup, install receipt, and PATH file. With the default paths:
 
 ```sh
@@ -91,7 +93,7 @@ rm -f "$HOME/.godmode/bin/godmode" "$HOME/.godmode/bin/godmodeup" \
   "$HOME/.godmode/env"
 ```
 
-Remove the `# Godmode` comment and its source line from the startup file or files the installer changed. See [Agent instructions](AGENT_SETUP.md#check-or-remove-it) to remove its note.
+Remove the `# Godmode` comment and its source line from the startup file or files the installer changed.
 
 For a full removal, privately back up any data you want to keep, then delete the Godmode home. That deletes its keys, profiles, and selection. [Remote machines](REMOTE.md) lists the files needed to restore sealed keys. Revoke keys at the provider to invalidate them.
 

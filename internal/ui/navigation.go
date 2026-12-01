@@ -11,6 +11,7 @@ type location struct {
 	page                                string
 	homeKind, homeName                  string
 	selected, scroll                    int
+	removalScope                        int
 	query                               string
 	filtering                           bool
 	providerID                          string
@@ -20,7 +21,8 @@ type location struct {
 	hasScopeItem                        bool
 	agentOnly, agentPlanID, agentTarget string
 	agentScope                          setupPair
-	agentAll, agentLocal                bool
+	agentFileScope                      string
+	agentAll                            bool
 	recentPair                          setupPair
 	hasRecentPair                       bool
 	finderScope, finderDraft            *setupPair
@@ -33,7 +35,7 @@ func agentPage(page string) bool {
 func (m model) location() location {
 	l := location{page: m.page, selected: m.selected, scroll: m.scroll, query: m.query, filtering: m.filtering,
 		providerAt: m.providerAt, providerKeyAt: m.providerKeyAt, faqAt: m.faqAt,
-		scopeReturn: m.scopeReturn, profileReturn: m.profileReturn}
+		scopeReturn: m.scopeReturn, profileReturn: m.profileReturn, removalScope: m.removalScope}
 	if m.page == "home" {
 		if item, ok := m.homeSelection(); ok {
 			l.homeKind, l.homeName = item.kind, item.name
@@ -54,7 +56,7 @@ func (m model) location() location {
 	}
 	if agentPage(m.page) {
 		l.agentOnly, l.agentPlanID = m.agentOnly, m.agents.ID
-		l.agentLocal = m.agents.Scope == "local"
+		l.agentFileScope = m.agents.Scope
 		l.agentScope = setupPair{scopeName(m.state.Environment), m.state.Context}
 		if m.page == "agent_targets" {
 			if m.selected >= 0 && m.selected < len(m.agents.Targets) {
@@ -77,6 +79,7 @@ func (m model) needsAgentReload(l location) bool {
 	// Scope operations invalidate backend plans even when the pair is unchanged.
 	// A non-agent detour may also have opened a replacement plan.
 	return agentPage(l.page) && (!agentPage(m.page) || l.agentPlanID == "" || l.agentPlanID != m.agents.ID ||
+		l.agentFileScope != m.agents.Scope ||
 		l.agentScope != (setupPair{scopeName(m.state.Environment), m.state.Context}))
 }
 
@@ -87,6 +90,7 @@ func (m model) backNeedsAgentReload() bool {
 func (m *model) restore(l location) {
 	reloadAgent := m.needsAgentReload(l)
 	m.page, m.selected, m.scroll = l.page, l.selected, l.scroll
+	m.removalScope = l.removalScope
 	if l.page == "home" {
 		m.selected = 0
 		for i, item := range m.homeItems() {
@@ -173,11 +177,17 @@ func (m *model) restore(l location) {
 	if agentPage(l.page) {
 		m.restoreAgent(l, reloadAgent)
 	}
+	if l.page == "agent_guide" {
+		// A trip through the action finder can switch the loadout or explanation preference.
+		m.loadAgentGuide()
+		m.scroll = l.scroll
+		m.clampScroll()
+	}
 }
 
 func (m *model) restoreAgent(l location, reloaded bool) {
 	if reloaded {
-		m.loadAgents(l.agentLocal)
+		m.loadAgents(l.agentFileScope)
 		if m.agents.ID == "" {
 			m.page, m.selected = "agent_home", 0
 			return
@@ -191,11 +201,11 @@ func (m *model) restoreAgent(l location, reloaded bool) {
 		m.scroll, m.reviewedUntil = 0, 0
 		if l.agentOnly == "" && reloaded {
 			// All referred to the old plan. Ask again rather than adding new targets.
-			m.reselectAgent(l.agentLocal)
+			m.reselectAgent(l.agentFileScope)
 			return
 		}
 		if l.agentOnly != "" && len(m.reviewTargets()) == 0 {
-			m.reselectAgent(l.agentLocal)
+			m.reselectAgent(l.agentFileScope)
 			return
 		}
 		m.noteReview()
@@ -211,13 +221,13 @@ func (m *model) restoreAgent(l location, reloaded bool) {
 					return
 				}
 			}
-			m.reselectAgent(l.agentLocal)
+			m.reselectAgent(l.agentFileScope)
 		}
 	}
 }
-func (m *model) reselectAgent(local bool) {
-	m.page, m.selected, m.agentOnly = "agent_home", 1, ""
-	if local {
+func (m *model) reselectAgent(scope string) {
+	m.page, m.selected, m.agentOnly = "agent_home", agentGlobal, ""
+	if scope != "global" {
 		m.page, m.selected = "agent_targets", 0
 	}
 }
@@ -259,7 +269,7 @@ type action struct{ title, detail, keywords, route, arg string }
 func (m model) actions() []action {
 	items := []action{
 		{"Provider keys", "Add or replace a key", "setup providers accounts credentials tokens", "providers", ""},
-		{"Agent instructions", "Copy a task note or append it to an instruction file", "connect agent agents codex claude gemini copilot opencode instructions", "agents", ""},
+		{"Agent instructions", "Set up, copy or remove an agent note", "connect agents codex claude gemini copilot opencode project directory global cleanup uninstall", "agents", ""},
 		{"Profile", "Name, contact details and address", "business details profile terms privacy email address", "profile", ""},
 		{"Switch loadout", "Choose a key environment and profile", "active context environment profile switch", "active", ""},
 		{"Key environments", "Switch or create an independent set of keys", "env copy duplicate new create account sandbox", "environments", ""},
@@ -269,6 +279,8 @@ func (m model) actions() []action {
 		{"Update Godmode", "Install the latest release", "upgrade version updater", "update", ""},
 		{"Help", "Quickstart and common questions", "faq guide how help sealed sealing source files tokens network privacy", "faq", ""},
 		{"Keyboard shortcuts", "Navigation and editing keys", "keys controls back cancel quit search", "shortcuts", ""},
+		{"View agent guide", "Read the rules for the current loadout", "agent behavior progress checkpoints authorization", "agent_guide", ""},
+		{"Engineering explanations", "Choose the after-task explanation", "mermaid diagram manim video handoff", "explanations", ""},
 	}
 	if len(m.state.RecentSetups) > 0 {
 		items = append(items, action{"Recent loadouts", "Reuse a profile and key environment", "history switch pair", "recent_setups", ""})
@@ -308,7 +320,11 @@ func (m *model) chooseAction() tea.Cmd {
 			}
 		}
 	case "agents":
-		m.loadAgents(false)
+		m.openAgentMenu()
+	case "agent_guide":
+		m.loadAgentGuide()
+	case "explanations":
+		m.loadExplanationChoices()
 	case "faq":
 		m.loadFAQ()
 	case "recent_setups":

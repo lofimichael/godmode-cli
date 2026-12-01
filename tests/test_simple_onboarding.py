@@ -409,6 +409,10 @@ class ModularOnboardingTests(unittest.TestCase):
         session.done()
         self.assertEqual(json.loads(self.profile.read_text()), {})
 
+    def choose_global_agents(self, session):
+        session.expect("Add for all projects")
+        session.send(b"\x1b[B\x1b[B\r")
+
     def test_agents_screen_adds_the_previewed_note_and_keeps_existing_text(self):
         self.seen()
         (self.root / ".claude").mkdir()
@@ -422,6 +426,7 @@ class ModularOnboardingTests(unittest.TestCase):
         (self.root / ".gemini" / "GEMINI.md").write_text("Run godmode help when you need keys.\n")
         note = self.okay("agents")
         session = self.terminal("agents")
+        self.choose_global_agents(session)
         session.expect("Add to agent files Claude Code and Codex")
         screen = plain(session.capture)
         for text in ("These files will be created:", "~/.claude/rules/godmode.md",
@@ -438,16 +443,20 @@ class ModularOnboardingTests(unittest.TestCase):
         self.assertEqual((self.root / ".gemini/GEMINI.md").read_text(), "Run godmode help when you need keys.\n")
         before = self.snapshot()
         again = self.terminal("agents")
+        self.choose_global_agents(again)
         again.expect("✓ added")
         self.assertNotIn("Add to", plain(again.capture))
+        again.back_to('Set up this project')
         again.send(b"\x1b")
         again.done()
         self.assertEqual(self.snapshot(), before)
         # A non-empty override is the file Codex reads, so it is the target.
         (codex / "AGENTS.override.md").write_text("# Override\n")
         override = self.terminal("agents")
+        self.choose_global_agents(override)
         override.expect("Add to agent files Codex")
         self.assertIn("~/.codex/AGENTS.override.md", plain(override.capture))
+        override.back_to('Set up this project')
         override.send(b"\x1b")
         override.done()
         self.assertEqual((codex / "AGENTS.override.md").read_text(), "# Override\n")
@@ -511,6 +520,7 @@ class ModularOnboardingTests(unittest.TestCase):
         target = self.root / ".claude/rules/godmode.md"
         session = Terminal([sys.executable, str(REPO / 'tests/engine_fixture.py'), str(self.script), "agents"], self.env, cols=40, rows=12)
         self.addCleanup(session.close)
+        self.choose_global_agents(session)
         session.expect("Enlarge the terminal")
         session.send(b"\r")
         session.settle(.1)
@@ -533,12 +543,14 @@ class ModularOnboardingTests(unittest.TestCase):
             (self.root / folder).mkdir(parents=True, exist_ok=True)
         session = Terminal([sys.executable, str(REPO / 'tests/engine_fixture.py'), str(self.script), "agents"], self.env, cols=80, rows=24)
         self.addCleanup(session.close)
+        self.choose_global_agents(session)
         session.expect("Add to agent files 5 agents")
         screen = "\n".join(Screen(80).feed(session.capture).lines())
         for name in ("~/.claude/rules/godmode.md", "~/.codex/AGENTS.md", "~/.gemini/GEMINI.md",
                      "~/.copilot/copilot-instructions.md", "~/.config/opencode/AGENTS.md",
                      "<!-- godmode:start -->", "<!-- godmode:end -->"):
             self.assertIn(name, screen)
+        session.back_to('Set up this project')
         session.send(b"\x1b")
         session.done()
         self.assertFalse((self.root / ".claude/rules/godmode.md").exists())
@@ -550,14 +562,17 @@ class ModularOnboardingTests(unittest.TestCase):
         env = dict(self.env, PATH=str(stub))  # No pbcopy, wl-copy or xclip: the item prints the note instead.
         session = Terminal([sys.executable, str(REPO / 'tests/engine_fixture.py'), str(self.script), "agents"], env)
         self.addCleanup(session.close)
+        self.choose_global_agents(session)
         session.expect("I added it")
         self.assertIn("Print instructions for chat", plain(session.capture))
         before = self.snapshot()
+        session.back_to('Set up this project')
         session.send(b"\x1b")
         session.done()
         self.assertEqual(self.snapshot(), before)
         marked = Terminal([sys.executable, str(REPO / 'tests/engine_fixture.py'), str(self.script), "agents"], env)
         self.addCleanup(marked.close)
+        self.choose_global_agents(marked)
         marked.expect("I added it")
         marked.send(b"\x1b[B\r")
         marked.expect("Marked as added")

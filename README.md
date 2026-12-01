@@ -1,6 +1,6 @@
 # Godmode
 
-Godmode stores provider keys and optional business details on your machine. Your coding agent reads the details it needs and runs commands with the keys you choose.
+Godmode stores provider keys and optional business details on your machine. When you ask your coding agent to use Godmode for a task, it can read the details it needs and run commands with the keys you choose.
 
 ## Install
 
@@ -14,20 +14,24 @@ godmode --version
 
 Follow the [quickstart](docs/GETTING_STARTED.md) to save a key and give your agent its instructions. See [Installation](docs/INSTALLATION.md) for shell configuration, offline installs, and updates.
 
-These guides describe v0.23.0. The [public release manifest](https://godmode.build/releases/latest.json) shows the version available from the installer.
+These guides describe this checkout. Check `godmode --help` for the commands in your installed version. The [public release manifest](https://godmode.build/releases/latest.json) identifies the version served by the installer.
 
 ## Use Godmode
 
 | To | Run |
 | --- | --- |
 | View and edit your loadout | `godmode` |
+| Set up your agent in this repository | `godmode on` |
+| Give the receiving agent a repo setup prompt | `godmode on --print` |
 | Get guidance for an agent | `godmode help` |
 | Print a note for the selected loadout | `godmode agents --print` |
 | Add agent instructions in this directory | `godmode agents --local` |
+| Preview removing this repository’s notes | `godmode off --dry-run` |
+| Choose diagrams after Godmode tasks | `godmode settings explanations mermaid` |
 | Check local files | `godmode doctor` |
 | Look up a command | `godmode --help` or `godmode help COMMAND` |
 
-A saved key means Godmode stored it locally. Verify access against the intended provider account before making changes.
+For example, ask “Use Godmode to verify read access to this repository.” A saved key means Godmode stored it locally. Verify access against the intended provider account before making changes.
 
 ## Documentation
 
