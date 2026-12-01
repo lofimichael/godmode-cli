@@ -47,8 +47,15 @@ func (m model) workLabel(message tea.Msg) string {
 		return ""
 	}
 	switch m.page {
+	case "off_menu":
+		if m.selected == 0 {
+			return "Checking agent files"
+		}
 	case "agent_home":
-		if m.selected == agentLocal || (m.selected != agentBack && m.agents.ID == "") {
+		if m.selected == agentGuide {
+			return "Reading agent guide"
+		}
+		if m.selected == agentLocal || m.selected == agentGlobal || (m.selected <= agentRepoPrompt && m.agents.ID == "") {
 			return "Reading agent instructions"
 		}
 	case "intro":
@@ -75,7 +82,14 @@ func (m model) workLabel(message tea.Msg) string {
 		return "Saving active loadout"
 	case "actions":
 		return "Opening action"
+	case "explanations":
+		if m.selected < len(explanationModes) {
+			return "Saving explanations"
+		}
 	case "settings":
+		if m.selected == 5 {
+			return "Reading agent instructions"
+		}
 		if m.selected == 0 {
 			return "Saving appearance"
 		}

@@ -1,5 +1,14 @@
 # Release notes
 
+## v0.24.0
+
+December 1, 2026
+
+- Set up the nearest project with `godmode on`, or give an agent the project setup prompt with `godmode on --print`. Use `godmode off --dry-run` to preview project cleanup and `godmode off --global --dry-run` to preview removal of old user-wide notes.
+- Agent instructions now require an explicit request to use Godmode for each task. The agent guide covers keeping the app’s providers and models, sharing progress on longer tasks, and getting fresh authorization for production or material scope changes.
+- Opt into an explanation of completed work with `godmode settings explanations mermaid` or `godmode settings explanations manim`. Explanations default to `off`.
+- Open **Agent instructions** from Home or Settings to read the live guide, choose explanations, or preview cleanup for the project, current directory, or user-wide files.
+
 ## v0.23.0
 
 November 28, 2026

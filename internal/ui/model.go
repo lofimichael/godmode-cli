@@ -23,8 +23,8 @@ type Options struct {
 	Plain, NoMotion bool
 }
 
-var ErrUpdate = errors.New("godmode update")
 var ErrCancelled = errors.New("cancelled")
+var ErrProjectPickerStartup = errors.New("could not load the project picker")
 
 // ReceiptExit reports a successful direct edit after the terminal is restored.
 type ReceiptExit struct{ Message string }
@@ -33,12 +33,11 @@ func (e *ReceiptExit) Error() string { return e.Message }
 
 // CommandExit runs an external command only after Bubble Tea restores the terminal.
 type CommandExit struct {
-	Command              error
+	Args                 []string
 	Context, Environment string
 }
 
-func (e *CommandExit) Error() string { return e.Command.Error() }
-func (e *CommandExit) Unwrap() error { return e.Command }
+func (e *CommandExit) Error() string { return "godmode " + strings.Join(e.Args, " ") }
 
 type field struct{ Name, Label, Description, Group, Example string }
 type providerKey struct {
@@ -62,7 +61,10 @@ type snapshot struct {
 	RecentSetups []setupPair `json:"recent_setups"`
 	HistoryError string      `json:"history_error"`
 
-	Preferences      struct{ Motion *bool }
+	Preferences struct {
+		Motion       *bool
+		Explanations string
+	}
 	PreferencesError string `json:"preferences_error"`
 
 	StoreError                          string `json:"store_error"`
@@ -105,14 +107,24 @@ type target struct {
 }
 
 const (
-	agentChat = iota
-	agentGlobal
-	agentLocal
+	agentRepo = iota
+	agentChat
 	agentRepoPrompt
+	agentLocal
+	agentGlobal
+	agentOffRepo
+	agentOffLocal
+	agentOffGlobal
+	agentGuide
+	agentExplanations
 	agentBack
 )
 
-var agentChoices = []string{"Copy instructions for chat", "Add for all projects", "Add in this directory", "Copy repo setup prompt", "Back"}
+var agentChoices = []string{
+	"Set up this project", "Copy instructions for chat", "Copy repo setup prompt", "Add in this directory",
+	"Add for all projects", "Remove from this project", "Remove from this directory", "Remove global instructions",
+	"View agent guide", "Engineering explanations", "Back",
+}
 
 type agentPlan struct {
 	ID, Block, Scope string
@@ -129,7 +141,10 @@ type tickMsg time.Time
 type model struct {
 	recentAt int
 
-	agentOnly string
+	agentOnly      string
+	guideText      string
+	removalScope   int
+	removalReports [len(removalScopes)][]string
 
 	draftEnvironment, draftContext string
 	draftOpen                      bool
@@ -181,6 +196,10 @@ type model struct {
 // Run starts the native Bubble Tea application. The caller owns backend lifetime.
 func Run(client Backend, route, arg string, opts Options) error {
 	m, err := newModel(client, route, arg, opts)
+	if route == "on" && (err != nil || m.agents.ID == "") {
+		// No terminal or editor has started yet. The plain picker needs only the project files.
+		return ErrProjectPickerStartup
+	}
 	if err != nil {
 		return err
 	}
@@ -313,8 +332,14 @@ func (m *model) openRoute(route, arg string) {
 			}
 			m.error = "Unknown provider. Choose one below."
 		}
+	case "on":
+		m.loadAgents("repo")
 	case "agents":
-		m.loadAgents(arg == "--local")
+		if arg == "--local" {
+			m.loadAgents("local")
+		} else {
+			m.openAgentMenu()
+		}
 	case "faq":
 		m.loadFAQ()
 	case "set":
@@ -378,17 +403,17 @@ func (m *model) openProvider(index int) {
 		}
 	}
 }
-func (m *model) loadAgents(local bool) {
+func (m *model) openAgentMenu() {
+	m.loadAgents("repo")
+	m.page = "agent_home"
+}
+func (m *model) loadAgents(scope string) {
 	m.resetInput()
-	m.agents = agentPlan{}
+	m.agents = agentPlan{Scope: scope}
 	m.agentOnly = ""
 	m.reviewedUntil = 0
 	m.page, m.selected = "agent_home", 0
-	var args map[string]any
-	if local {
-		args = map[string]any{"scope": "local"}
-	}
-	if m.call("agents_plan", args, &m.agents) && local {
+	if m.call("agents_plan", map[string]any{"scope": scope}, &m.agents) {
 		m.page = "agent_targets"
 	}
 }
@@ -399,6 +424,14 @@ func (m *model) loadFAQ() {
 		m.faq = reply.Entries
 		m.page = "faq"
 		m.selected = 0
+	}
+}
+func (m *model) loadAgentGuide() {
+	var reply struct{ Text string }
+	m.guideText = ""
+	if m.call("agent_guide", nil, &reply) {
+		m.guideText = reply.Text
+		m.page, m.scroll = "agent_guide", 0
 	}
 }
 func (m *model) back() tea.Cmd {
@@ -429,7 +462,7 @@ func (m *model) back() tea.Cmd {
 			return nil
 		}
 		fallthrough
-	case "active", "business", "providers", "agent_targets", "agent_home", "agents", "faq", "doctor", "settings", "update", "shortcuts", "actions", "agent_copy":
+	case "explanations", "off_menu", "off_preview", "active", "business", "providers", "agent_targets", "agent_home", "agents", "faq", "doctor", "settings", "update", "shortcuts", "actions", "agent_copy":
 		if m.initialRoute != "home" {
 			m.quitting = true
 			return tea.Quit
@@ -623,7 +656,7 @@ func (m model) updateNow(message tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		if m.page == "agents" || m.page == "agent_copy" || m.page == "faq_text" || m.page == "doctor" || m.page == "scope_details" || m.page == "recent_details" || m.page == "shortcuts" {
+		if scrollsContent(m.page) {
 			if key != "enter" {
 				m.error = ""
 			}
@@ -647,6 +680,10 @@ func (m model) updateNow(message tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.clampScroll()
 			m.noteReview()
+			if m.page == "off_preview" && key == "enter" {
+				cmd := m.back()
+				return m, cmd
+			}
 			if m.page == "recent_details" && key == "enter" {
 				cmd := m.useRecent()
 				return m, cmd
@@ -895,11 +932,34 @@ func (m *model) enterAction() tea.Cmd {
 			m.page, m.introStage, m.tick = "intro", 0, 0
 			return introTick()
 		case 4:
+			m.loadExplanationChoices()
+		case 5:
+			m.openAgentMenu()
+		case 6:
+			return m.back()
+		}
+	case "explanations":
+		if m.selected < len(explanationModes) {
+			mode := explanationModes[m.selected]
+			if !m.call("preferences_save", map[string]any{"explanations": mode}, nil) {
+				return nil
+			}
+			m.state.Preferences.Explanations = mode
+			m.notice = "Engineering explanations saved."
+		}
+		return m.back()
+	case "off_menu":
+		switch m.selected {
+		case 0:
+			m.previewRemoval()
+		case 1:
+			return m.external(m.removalArgs()...)
+		default:
 			return m.back()
 		}
 	case "update":
 		if m.selected == 0 {
-			return m.external(ErrUpdate)
+			return m.external("update")
 		}
 		return m.back()
 	case "actions":
@@ -908,21 +968,33 @@ func (m *model) enterAction() tea.Cmd {
 	case "active", "recent_setups", "business", "contexts", "environments", "environment_new":
 		return m.enterManagement()
 	case "agent_home":
-		if m.agents.ID == "" && m.selected != agentLocal && m.selected != agentBack {
-			choice := m.selected
-			m.loadAgents(false)
-			if m.agents.ID == "" {
-				return nil
-			}
-			m.selected = choice
-		}
 		switch m.selected {
+		case agentRepo:
+			if m.agents.ID == "" || m.agents.Scope != "repo" {
+				m.loadAgents("repo")
+			} else {
+				m.page, m.selected = "agent_targets", 0
+			}
 		case agentChat, agentRepoPrompt:
-			m.page, m.scroll = "agent_copy", 0
+			choice := m.selected
+			if m.agents.ID == "" {
+				m.openAgentMenu()
+				if m.agents.ID == "" {
+					return nil
+				}
+			}
+			m.page, m.selected, m.scroll = "agent_copy", choice, 0
 		case agentGlobal:
-			m.page, m.selected = "agent_targets", 0
+			m.loadAgents("global")
 		case agentLocal:
-			m.loadAgents(true)
+			m.loadAgents("local")
+		case agentOffRepo, agentOffGlobal, agentOffLocal:
+			m.removalScope = m.selected - agentOffRepo
+			m.page, m.selected = "off_menu", 0
+		case agentGuide:
+			m.loadAgentGuide()
+		case agentExplanations:
+			m.loadExplanationChoices()
 		case agentBack:
 			return m.back()
 		}
@@ -1037,13 +1109,13 @@ func (m *model) agentKey(key string) tea.Cmd {
 		if m.call("agents_apply", args, &reply) {
 			m.notice = "Added to " + countLabel(len(reply.Added), "file") + ". Start a new agent session, or copy a task note."
 			_ = m.refresh()
-			if m.agents.Scope == "local" {
+			if m.agents.Scope != "global" {
 				// Stay in the directory chooser and show the newly saved files.
 				if len(m.trail) > 0 && m.trail[len(m.trail)-1].page == "agent_targets" {
 					m.agents.ID = "" // Apply consumed the reviewed plan.
 					return m.back()
 				}
-				m.loadAgents(true)
+				m.loadAgents(m.agents.Scope)
 				return nil
 			}
 			for len(m.trail) > 0 && m.trail[len(m.trail)-1].page != "agent_home" {
@@ -1052,7 +1124,7 @@ func (m *model) agentKey(key string) tea.Cmd {
 			if len(m.trail) > 0 {
 				m.trail = m.trail[:len(m.trail)-1]
 			}
-			m.loadAgents(false)
+			m.openAgentMenu()
 			return nil
 		}
 	}
@@ -1109,6 +1181,10 @@ func (m model) choiceCount() int {
 		return len(agentChoices)
 	case "settings":
 		return len(settingsNames)
+	case "explanations":
+		return len(explanationNames)
+	case "off_menu":
+		return len(removalChoices)
 	case "update":
 		return 2
 	case "actions":
@@ -1167,6 +1243,10 @@ func (m model) choiceNames() []string {
 		return agentChoices
 	case "settings":
 		return settingsNames
+	case "explanations":
+		return explanationNames
+	case "off_menu":
+		return removalChoices
 	case "update":
 		return []string{"Update Godmode", "Back"}
 	case "active", "recent_setups", "business", "contexts", "environments", "environment_new":

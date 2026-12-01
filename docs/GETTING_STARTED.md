@@ -38,9 +38,9 @@ For another provider, run `godmode provider` to find its slug or see [Provider k
 godmode agents --print
 ```
 
-Paste the printed note into your current agent chat. It pins the selected environment and profile. Ask the agent to follow the note and make a read-only check:
+Paste the printed note into your current agent chat. It pins the selected environment and profile. Name Godmode in your request so the agent knows to use it for this task.
 
-> Read the Godmode provider guide for GitHub. Use the saved token to tell me which GitHub account it belongs to. Do not print the token.
+> Use Godmode to check which GitHub account my saved token belongs to. Read the GitHub provider guide first and keep the token out of the output.
 
 The underlying request is:
 
@@ -52,7 +52,7 @@ Expect a GitHub login. Check that it matches the intended account. Confirm acces
 
 ## Next steps
 
-- [Save agent instructions](AGENT_SETUP.md) for future sessions.
+- Run `godmode on` in your project to save instructions for future sessions. For a prompt to paste into the agent working in the project, run `godmode on --print`. [Agent instructions](AGENT_SETUP.md)
 - [Add profile details](PROFILE.md) for tasks that need a name, URL, or contact email.
 - [Choose an environment and profile](CONTEXTS.md) before working with multiple accounts or sets of keys.
 - Run `godmode doctor` to check local files. Run `godmode help` for agent guidance.

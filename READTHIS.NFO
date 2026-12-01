@@ -5,7 +5,7 @@
 ╚██████╔╝╚██████╔╝██████╔╝██║ ╚═╝ ██║╚██████╔╝██████╔╝███████╗
  ╚═════╝  ╚═════╝ ╚═════╝ ╚═╝     ╚═╝ ╚═════╝ ╚═════╝ ╚══════╝
 
-GODMODE 0.23.0
+GODMODE 0.24.0
 
   GODMODE gives your agents the goddamn keys.
 
@@ -18,13 +18,16 @@ Install
 
 Commands
 
-  godmode               open the terminal interface
-  godmode help          read the agent guide and saved key names
-  godmode agents        copy or append the agent note
+  godmode                 open the terminal interface
+  godmode help            read the agent guide and saved key names
+  godmode on              set up agent instructions in this repository
+  godmode on --print      print a repo setup prompt for your agent
+  godmode off --dry-run   preview removing this repository's notes
+  godmode agents          copy a task note or choose where to save one
   godmode agents --local  review agent files in this directory
-  godmode active        show the selected profile and key environment
-  godmode --help        list available commands
-  godmodeup             update a managed installation
+  godmode active          show the selected profile and key environment
+  godmode --help          list available commands
+  godmodeup               update a managed installation
 
 Docs and source
 

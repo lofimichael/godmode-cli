@@ -201,6 +201,12 @@ func (m model) pageHeader() []string {
 	switch m.page {
 	case "settings":
 		return m.title("Settings", "")
+	case "explanations":
+		return m.title("Engineering explanations", "")
+	case "off_menu":
+		return m.title(agentChoices[agentOffRepo+m.removalScope], "")
+	case "off_preview":
+		return m.title("Removal preview", agentChoices[agentOffRepo+m.removalScope])
 	case "update":
 		return m.title("Update Godmode", "")
 	case "shortcuts":
@@ -273,12 +279,17 @@ func (m model) pageHeader() []string {
 	case "name":
 		return m.title("Custom key", "")
 	case "agent_targets":
+		if m.agents.Scope == "repo" {
+			return m.title("Agent files in this project", "")
+		}
 		if m.agents.Scope == "local" {
 			return m.title("Agent files in this directory", "")
 		}
 		return m.title("Choose an agent", "")
 	case "agent_home":
 		return m.title("Agent instructions", "")
+	case "agent_guide":
+		return m.title("Agent guide", "godmode help")
 	case "agent_copy":
 		if m.selected == agentRepoPrompt {
 			return m.title(agentChoices[agentRepoPrompt], "")
@@ -336,11 +347,61 @@ func (m model) body() []string {
 					status += " · command flag"
 				}
 			}
+			if i == 4 {
+				status = m.explanationMode()
+				if ansi.StringWidth(name)+ansi.StringWidth(status)+3 > w {
+					name = "Explanations"
+				}
+			}
 			rows = append(rows, m.choice(name, status, i == m.selected, w))
 		}
 		rows = append(rows, "")
-		descriptions := []string{"Animate the intro and selection highlights.", "Check installation and local files. Provider access is not tested.", "Download the latest release. Saved keys and profile stay in place.", "Replay the GODMODE intro.", "Return to the previous screen."}
+		descriptions := []string{"Animate the intro and selection highlights.", "Check installation and local files. Provider access is not tested.", "Download the latest release. Saved keys and profile stay in place.", "Replay the GODMODE intro.", "Choose a local visual explanation after requested engineering work.", "Set up this project or remove matching Godmode instructions.", "Return to the previous screen."}
 		rows = append(rows, m.styledWrap(descriptions[min(max(0, m.selected), len(descriptions)-1)], p.muted)...)
+	case "explanations":
+		rows = append(rows, m.wrap("Choose what your agent delivers after a task where you explicitly ask it to use Godmode.")...)
+		rows = append(rows, "")
+		for i, name := range explanationNames {
+			status := ""
+			if i < len(explanationModes) && m.explanationMode() == explanationModes[i] {
+				status = "current"
+			}
+			rows = append(rows, m.choice(name, status, i == m.selected, w))
+		}
+		rows = append(rows, "")
+		switch m.selected {
+		case 0:
+			rows = append(rows, m.wrap("Keep the usual task summary. You can still ask for a diagram or video on any task.")...)
+		case 1:
+			rows = append(rows, m.wrap("Show a labeled diagram. If the chat cannot display Mermaid, include its source and a plain-text walkthrough.")...)
+		case 2:
+			rows = append(rows, m.wrap("Render and check a short captioned video with local Manim. If rendering fails or is unavailable, use Mermaid, then plain text if needed.")...)
+		}
+		if m.selected == 1 || m.selected == 2 {
+			rows = append(rows, "")
+			rows = append(rows, m.styledWrap("Cover the whole task in plain language. Show what changed, how it works, why it matters, verified results, gotchas and next steps. Use already installed tools and keep the explanation on your device.", p.muted)...)
+		}
+	case "off_menu":
+		scope := removalScopes[m.removalScope]
+		command := "godmode " + strings.Join(m.removalArgs(), " ")
+		rows = append(rows, m.wrap("Remove exact Godmode blocks from "+scope.files+". Edited notes and surrounding text stay in place.")...)
+		if scope.id == "global" {
+			rows = append(rows, m.wrap("To keep using Godmode in one repository, run godmode on there first.")...)
+		}
+		rows = append(rows, "")
+		for i, name := range removalChoices {
+			rows = append(rows, m.choice(name, "", i == m.selected, w))
+		}
+		if m.selected < 2 {
+			if m.selected == 0 {
+				command += " --dry-run"
+			}
+			rows = append(rows, "", m.palette().muted.Render(command))
+		}
+	case "off_preview":
+		for _, line := range m.removalReports[m.removalScope] {
+			rows = append(rows, m.wrap(line)...)
+		}
 	case "update":
 		rows = append(rows, m.wrap("Download and install the latest Godmode release.")...)
 		rows = append(rows, "")
@@ -542,17 +603,15 @@ func (m model) body() []string {
 		}
 		rows = append(rows, "", m.choice(m.allAgentFilesLabel(), "", m.selected == len(m.agents.Targets), w), m.choice("Back", "", m.selected == len(m.agents.Targets)+1, w))
 	case "agent_home":
-		rows = append(rows, m.wrap("Copy the instructions into your agent chat, or append them to an agent file.")...)
+		rows = append(rows, m.wrap("Ask your agent to use Godmode explicitly for each task.")...)
 		rows = append(rows, "")
 		for i, label := range agentChoices {
-			detail := ""
-			if i == agentGlobal {
-				detail = countLabel(len(m.agents.Targets), "agent") + " found"
-			}
-			rows = append(rows, m.choice(label, detail, m.selected == i, w))
+			rows = append(rows, m.choice(label, "", m.selected == i, w))
 		}
 		rows = append(rows, "")
 		switch m.selected {
+		case agentRepo:
+			rows = append(rows, m.styledWrap("godmode on · Choose an instruction file at the Git root, or in this directory outside Git.", p.muted)...)
 		case agentChat:
 			rows = append(rows, m.styledWrap(m.chatExample(), p.muted)...)
 		case agentGlobal:
@@ -561,6 +620,16 @@ func (m model) body() []string {
 			rows = append(rows, m.styledWrap("Choose a project file in the directory where you started Godmode.", p.muted)...)
 		case agentRepoPrompt:
 			rows = append(rows, m.styledWrap("Ask your agent to save the note in its repository instruction file.", p.muted)...)
+		case agentGuide:
+			rows = append(rows, m.styledWrap("Read the instructions your agent gets from godmode help for this loadout.", p.muted)...)
+		case agentExplanations:
+			rows = append(rows, m.styledWrap("Choose what your agent explains after a Godmode task.", p.muted)...)
+		case agentOffRepo, agentOffGlobal, agentOffLocal:
+			rows = append(rows, m.styledWrap("Preview or remove exact Godmode blocks. Edited notes stay in place.", p.muted)...)
+		}
+	case "agent_guide":
+		for _, line := range strings.Split(m.guideText, "\n") {
+			rows = append(rows, m.wrap(line)...)
 		}
 	case "agent_copy":
 		block := m.agents.CopyBlock
@@ -609,29 +678,29 @@ func (m model) chatExample() string {
 			}
 			switch pr.ID {
 			case "github":
-				return "Then ask: Which GitHub account does my key belong to?"
+				return "Try asking “Use Godmode to check which GitHub account my key belongs to.”"
 			case "cloudflare":
-				return "Then ask: Which Cloudflare zones can my token read?"
+				return "Try asking “Use Godmode to check which Cloudflare zones my token can read.”"
 			case "vercel":
-				return "Then ask: Which Vercel projects can my token see?"
+				return "Try asking “Use Godmode to check which Vercel projects my token can see.”"
 			case "supabase":
-				return "Then ask: Which Supabase projects can my token see?"
+				return "Try asking “Use Godmode to check which Supabase projects my token can see.”"
 			case "stripe":
-				return "Then ask: Which Stripe account does my saved key belong to?"
+				return "Try asking “Use Godmode to check which Stripe account my saved key belongs to.”"
 			case "posthog":
-				return "Then ask: Which PostHog projects can my key read?"
+				return "Try asking “Use Godmode to check which PostHog projects my key can read.”"
 			case "notion":
-				return "Then ask: Which Notion pages are shared with my integration?"
+				return "Try asking “Use Godmode to check which Notion pages my integration can read.”"
 			case "gmail":
-				return "Then ask: Which Gmail address is in my loadout?"
+				return "Try asking “Use Godmode to check which Gmail address is in my loadout.”"
 			case "google":
-				return "Then ask: Which Google tools do I have keys for?"
+				return "Try asking “Use Godmode to check which Google tools I have keys for.”"
 			default:
-				return "Then ask: Which " + clean(pr.Name) + " keys are saved in my loadout?"
+				return "Try asking “Use Godmode to check which " + clean(pr.Name) + " keys are saved in my loadout.”"
 			}
 		}
 	}
-	return "Then ask: Which providers and profile details are in my loadout?"
+	return "Try asking “Use Godmode to check which providers and profile details are in my loadout.”"
 }
 
 func (m model) numberedStep(number int, s string) []string {
@@ -720,6 +789,8 @@ func (m model) footer() []string {
 		hint = "↑↓ / PgDn scroll · Esc back"
 	case "doctor":
 		hint = "↑↓ scroll · r check again · Esc back"
+	case "off_preview":
+		hint = "↑↓ / PgDn scroll · Enter or Esc back"
 	case "scope_name":
 		hint = "Enter create  ·  Esc back"
 	case "contexts", "environments":
@@ -764,7 +835,7 @@ func (m model) footer() []string {
 		} else {
 			hint = "↑↓ scroll · c copy task note · Esc back"
 		}
-	case "faq_text":
+	case "faq_text", "agent_guide":
 		hint = "↑↓ / PgDn scroll  ·  Esc back"
 	}
 	if m.innerWidth() < 48 {
@@ -795,7 +866,7 @@ func (m model) footer() []string {
 	}
 	if len(m.trail) == 0 && m.initialRoute != "home" && m.query == "" && !m.filtering && !m.details {
 		switch m.page {
-		case "providers", "agent_home", "profile", "settings", "faq":
+		case "providers", "agent_home", "agent_targets", "profile", "settings", "faq":
 			hint = strings.Replace(hint, "Esc back", "Esc quit", 1)
 		case "key":
 			if m.keyReturn == "exit" {
@@ -840,6 +911,9 @@ func (m model) inputFits() bool {
 	return true
 }
 func (m model) allAgentFilesLabel() string {
+	if m.agents.Scope == "repo" {
+		return "All files in this project"
+	}
 	if m.agents.Scope == "local" {
 		return "All files in this directory"
 	}
@@ -919,8 +993,15 @@ func (m *model) noteReview() {
 	}
 }
 func (m *model) clampScroll() { m.scroll = min(max(0, m.scroll), max(0, len(m.body())-m.bodyRoom())) }
+func scrollsContent(page string) bool {
+	switch page {
+	case "agents", "agent_copy", "agent_guide", "off_preview", "faq_text", "doctor", "shortcuts", "recent_details", "scope_details":
+		return true
+	}
+	return false
+}
 func (m model) listScroll(lines []string, room int) int {
-	if m.page == "agents" || m.page == "agent_copy" || m.page == "faq_text" || m.page == "doctor" || m.page == "shortcuts" || m.page == "recent_details" || m.page == "scope_details" || m.page == "key" || m.page == "profile_field" || m.page == "scope_name" {
+	if scrollsContent(m.page) || m.page == "key" || m.page == "profile_field" || m.page == "scope_name" {
 		return min(max(0, m.scroll), max(0, len(lines)-room))
 	}
 	// A selected row stays in the viewport even when a description occupies another row.

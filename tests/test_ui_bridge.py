@@ -47,6 +47,18 @@ class BridgeTests(unittest.TestCase):
         self.assertNotIn('EXISTING_SECRET', json.dumps(state))
         self.assertEqual(state['states']['DEMO_KEY'], 'set')
 
+    def test_agent_guide_matches_help_and_never_exposes_saved_values(self):
+        self.assertIn('Automatic explanations are off.', self.call('agent_guide')['text'])
+        self.assertFalse(self.home.exists())
+        self.bridge.store.set('DEMO_KEY', 'synthetic_GUIDE_PRIVATE')
+        self.call('preferences_save', explanations='manim')
+        with patch.object(self.bridge.store, '_key', side_effect=AssertionError('unseal')):
+            guide = self.call('agent_guide')['text']
+            self.assertEqual(guide, cli.guide(self.bridge.store, self.home))
+        self.assertIn('DEMO_KEY', guide)
+        self.assertIn('The user chose Manim.', guide)
+        self.assertNotIn('synthetic_GUIDE_PRIVATE', guide)
+
     def test_catalog_examples_are_display_only_in_both_editors(self):
         state = self.call('state')
         with patch.object(cli, 'plain_mode', return_value=True):
@@ -325,14 +337,14 @@ class BridgeTests(unittest.TestCase):
         self.assertFalse(cli.Store(self.home, environment='bad').exists())
 
     def test_preferences_default_is_read_only_and_save_is_private_and_persistent(self):
-        self.assertEqual(self.call('state')['preferences'], {'motion': True})
+        self.assertEqual(self.call('state')['preferences'], {'motion': True, 'explanations': 'off'})
         self.assertFalse(self.home.exists())
         state = self.call('preferences_save', motion=False)
-        self.assertEqual(state['preferences'], {'motion': False})
+        self.assertEqual(state['preferences'], {'motion': False, 'explanations': 'off'})
         self.assertEqual((self.home / 'ui.json').stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.home.stat().st_mode & 0o777, 0o700)
         fresh = UIBridge(vars(cli), self.home)
-        self.assertEqual(fresh.call({'action': 'state'})['preferences'], {'motion': False})
+        self.assertEqual(fresh.call({'action': 'state'})['preferences'], {'motion': False, 'explanations': 'off'})
         self.assertFalse(self.bridge.store.exists())
         self.assertFalse(self.bridge.profile.path.exists())
 
@@ -342,6 +354,18 @@ class BridgeTests(unittest.TestCase):
                 self.call('preferences_save', motion=value)
         self.assertFalse(self.home.exists())
 
+    def test_explanation_changes_preserve_motion_and_only_accept_supported_modes(self):
+        self.call('preferences_save', motion=False)
+        state = self.call('preferences_save', explanations='manim')
+        self.assertEqual(state['preferences'], {'motion': False, 'explanations': 'manim'})
+        state = self.call('preferences_save', motion=True)
+        self.assertEqual(state['preferences'], {'motion': True, 'explanations': 'manim'})
+        for value in (None, True, [], {}, 'remote'):
+            with self.assertRaisesRegex(ValueError, 'off, mermaid or manim'):
+                self.call('preferences_save', explanations=value)
+        path = self.home / 'ui.json'
+        self.assertEqual(json.loads(path.read_text()), {'motion': True, 'explanations': 'manim'})
+
     def test_bad_preferences_do_not_block_state_or_get_silently_overwritten(self):
         self.home.mkdir(mode=0o700)
         path = self.home / 'ui.json'
@@ -349,7 +373,7 @@ class BridgeTests(unittest.TestCase):
             path.write_text(raw)
             path.chmod(0o600)
             state = self.call('state')
-            self.assertEqual(state['preferences'], {'motion': True})
+            self.assertEqual(state['preferences'], {'motion': True, 'explanations': 'off'})
             self.assertIn('ui.json', state['preferences_error'])
             self.assertIn('providers', state)
             with self.assertRaisesRegex(ValueError, 'ui.json'):
@@ -437,7 +461,7 @@ class BridgeTests(unittest.TestCase):
                 path.write_text(raw)
                 path.chmod(0o600)
                 state = self.call('state')
-                self.assertEqual(state['preferences'], {'motion': False})
+                self.assertEqual(state['preferences'], {'motion': False, 'explanations': 'off'})
                 self.assertEqual(state['recent_setups'], [])
                 self.assertIn('ui.json', state['history_error'])
                 state = self.call('selection_save', environment='other', context='')
@@ -498,8 +522,8 @@ class BridgeTests(unittest.TestCase):
                         business_profile=unittest.mock.Mock(side_effect=AssertionError('opened business'))):
             history = record_recent_selection(vars(cli), self.home, selected, previous)
             self.assertEqual(history, [selected, previous])
-            self.assertEqual(ui_preferences(vars(cli), self.home), {'motion': False, 'path': str(path)})
-            self.assertEqual(ui_preferences(vars(cli), self.home, motion=True), {'motion': True, 'path': str(path)})
+            self.assertEqual(ui_preferences(vars(cli), self.home), {'motion': False, 'explanations': 'off', 'path': str(path)})
+            self.assertEqual(ui_preferences(vars(cli), self.home, motion=True), {'motion': True, 'explanations': 'off', 'path': str(path)})
         self.assertEqual(json.loads(path.read_text()),
                          {'motion': True, 'recent_setups': history, 'future_setting': {'keep': 'this'}})
         self.assertEqual({p.name for p in self.home.iterdir()}, {'ui.json'})

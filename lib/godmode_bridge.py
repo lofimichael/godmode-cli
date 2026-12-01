@@ -12,6 +12,7 @@ import sys
 
 _PREFERENCES_UNCHANGED = object()
 _RECENT_SETUPS_LIMIT = 5
+EXPLANATION_MODES = ('off', 'mermaid', 'manim')
 
 
 def _ui_settings_file(namespace, home):
@@ -30,6 +31,13 @@ def _ui_motion(data):
     if type(data.get('motion', True)) is not bool:
         raise ValueError('ui.json must set motion to true or false. Fix it before changing preferences.')
     return data.get('motion', True)
+
+
+def _ui_values(data):
+    mode = data.get('explanations', 'off')
+    if mode not in EXPLANATION_MODES:
+        raise ValueError('ui.json must set explanations to off, mermaid or manim. Fix it before changing preferences.')
+    return {'motion': _ui_motion(data), 'explanations': mode}
 
 
 def _recent_pair(namespace, pair):
@@ -63,18 +71,22 @@ def _write_ui_settings(config, data):
         raise ValueError('Could not save ui.json. ' + str(error)) from None
 
 
-def ui_preferences(namespace, home=None, motion=_PREFERENCES_UNCHANGED):
-    """Read or change Motion without opening keys or business profiles."""
+def ui_preferences(namespace, home=None, motion=_PREFERENCES_UNCHANGED, explanations=_PREFERENCES_UNCHANGED):
+    """Read or update nonsecret preferences, preserving other settings and recent loadouts."""
     if motion is not _PREFERENCES_UNCHANGED and type(motion) is not bool:
         raise ValueError('Motion must be true or false.')
+    if explanations is not _PREFERENCES_UNCHANGED and explanations not in EXPLANATION_MODES:
+        raise ValueError('Choose off, mermaid or manim for explanations.')
     config, data = _ui_settings_file(namespace, home)
-    current_motion = _ui_motion(data)
-    if motion is not _PREFERENCES_UNCHANGED:
+    values = _ui_values(data)
+    updates = {key: value for key, value in (('motion', motion), ('explanations', explanations))
+               if value is not _PREFERENCES_UNCHANGED}
+    if updates:
         _ui_recent_setups(namespace, data)
-        data['motion'] = motion
+        data.update(updates)
         _write_ui_settings(config, data)
-        current_motion = motion
-    return {'motion': current_motion, 'path': str(config.path)}
+        values.update(updates)
+    return dict(values, path=str(config.path))
 
 
 def record_recent_selection(namespace, home, selected, previous):
@@ -84,7 +96,7 @@ def record_recent_selection(namespace, home, selected, previous):
     """
     selected, previous = _recent_pair(namespace, selected), _recent_pair(namespace, previous)
     config, data = _ui_settings_file(namespace, home)
-    _ui_motion(data)
+    _ui_values(data)
     history = _ui_recent_setups(namespace, data)
     recent = []
     for pair in [selected, previous] + history:
@@ -198,7 +210,10 @@ class UIBridge:
             # their own already-resolved pair.
             return self._apply_selection(environment, context_name)
         if action == 'preferences_save':
-            ui_preferences(a, self.home, motion=request.get('motion'))
+            updates = {key: request[key] for key in ('motion', 'explanations') if key in request}
+            if not updates:
+                raise ValueError('Choose a preference to save.')
+            ui_preferences(a, self.home, **updates)
             return self.call({'action': 'state'})
         if action == 'doctor':
             return a['doctor_report'](self.store, self.profile, a, home=self.home)
@@ -220,14 +235,14 @@ class UIBridge:
                       'source_url': a['SOURCE_URL'], 'issue_url': a['ISSUE_URL'],
                       'nfo_logo': list(a['NFO_LOGO']),
                       'intro': [text for text, _ in a['INTRO_PAGES'][0][2]]}
-            result['preferences'], result['recent_setups'] = {'motion': True}, []
+            result['preferences'], result['recent_setups'] = _ui_values({}), []
             try:
                 _, preferences = _ui_settings_file(a, self.home)
             except ValueError as error:
                 result['preferences_error'] = result['history_error'] = str(error)
             else:
                 try:
-                    result['preferences'] = {'motion': _ui_motion(preferences)}
+                    result['preferences'] = _ui_values(preferences)
                 except ValueError as error:
                     result['preferences_error'] = str(error)
                 try:
@@ -299,11 +314,14 @@ class UIBridge:
             changed = a['profile_value'](self.profile, self.profile_data, field, value)
             self.profile_data = self.profile.read()
             return {'changed': changed}
+        if action == 'agents_off_preview':
+            return a['agent_off_report'](self.home, self._text(request, 'scope'), True, a)
         if action == 'agents_plan':
             scope = request.get('scope', 'global')
-            if scope not in ('global', 'local'):
-                raise ValueError('Choose global or local agent instructions.')
-            block, targets = a['agent_previews'](self.home, scope == 'local')
+            if scope not in ('global', 'local', 'repo'):
+                raise ValueError('Choose project, directory, or global agent instructions.')
+            directory = a['agent_repo_root']() if scope == 'repo' else None
+            block, targets = a['agent_previews'](self.home, scope != 'global', directory)
             notes = {'task': a['agent_instruction'](self.home), 'repo': a['agent_repo_prompt']()}
             pending, shown = [], []
             for target in targets:
@@ -369,6 +387,8 @@ class UIBridge:
         if action == 'faq':
             return {'entries': [dict(title=title, paragraphs=paragraphs)
                                 for title, paragraphs in a['faq_entries'](self.home)]}
+        if action == 'agent_guide':
+            return {'text': a['guide'](self.store, self.home)}
         if action == 'open_url':
             return {'opened': a['open_page'](self._text(request, 'url'))}
         raise ValueError('Unknown UI operation.')

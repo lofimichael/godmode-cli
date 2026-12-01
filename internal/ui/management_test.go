@@ -152,7 +152,7 @@ func TestUpdateRestoresTerminalBeforeScopedExternalCommand(t *testing.T) {
 	}
 	m = enter(m)
 	var external *CommandExit
-	if !m.quitting || !errors.Is(m.outcome, ErrUpdate) || !errors.As(m.outcome, &external) {
+	if !m.quitting || !errors.As(m.outcome, &external) || strings.Join(external.Args, " ") != "update" {
 		t.Fatal("Update did not yield an external action")
 	}
 	if external.Context != "acme" || external.Environment != "acme-test" {
@@ -171,6 +171,7 @@ func TestInstalledAgentsKeepTaskInstructionsAndCopyAction(t *testing.T) {
 	for i := range m.agents.Targets {
 		m.agents.Targets[i].Added = true
 	}
+	m.selected = agentChat
 	m = enter(m)
 	if m.page != "agent_copy" {
 		t.Fatal("Copy instructions for chat did not open the task note")
@@ -187,6 +188,41 @@ func TestInstalledAgentsKeepTaskInstructionsAndCopyAction(t *testing.T) {
 	}
 	if !strings.Contains(ansi.Strip(m.View().Content), m.agents.CopyBlock) {
 		t.Fatal("fallback note is not visible")
+	}
+}
+
+func TestRemovalPreviewReturnsToChosenScope(t *testing.T) {
+	for _, tt := range []struct {
+		choice         int
+		scope, command string
+	}{
+		{agentOffRepo, "repo", "off"},
+		{agentOffGlobal, "global", "off --global"},
+		{agentOffLocal, "local", "off --local"},
+	} {
+		t.Run(tt.scope, func(t *testing.T) {
+			f := fake()
+			m := create(t, f, "agents", "")
+			m.selected = tt.choice
+			m = enter(m)
+			if m.page != "off_menu" || m.selected != 0 || !strings.Contains(m.View().Content, tt.command+" --dry-run") {
+				t.Fatal("cleanup did not open on its scoped preview")
+			}
+			m = enter(m)
+			if m.page != "off_preview" || m.quitting || !strings.Contains(m.View().Content, "Preview for "+tt.scope) {
+				t.Fatal("read-only preview did not show the selected scope inside the UI")
+			}
+			m = escape(m)
+			if m.page != "off_menu" || m.selected != 0 || !strings.Contains(m.View().Content, tt.command+" --dry-run") {
+				t.Fatal("returning from preview lost the selected scope or row")
+			}
+			m.selected = 1
+			m = enter(m)
+			var external *CommandExit
+			if !m.quitting || !errors.As(m.outcome, &external) || strings.Join(external.Args, " ") != tt.command {
+				t.Fatal("remove did not run the confirmed scoped command")
+			}
+		})
 	}
 }
 

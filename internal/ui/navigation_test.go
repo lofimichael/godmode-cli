@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 func typeText(m model, text string) model {
@@ -17,7 +18,7 @@ func typeText(m model, text string) model {
 }
 
 func TestNavigationOrderKeepsTaskActionsBeforeSettings(t *testing.T) {
-	wantSettings := []string{"Motion", "Check local files", "Update Godmode", "Replay intro", "Back"}
+	wantSettings := []string{"Motion", "Check local files", "Update Godmode", "Replay intro", "Engineering explanations", "Agent instructions", "Back"}
 	m := create(t, fake(), "home", "")
 	if !reflect.DeepEqual(settingsNames, wantSettings) || m.choiceNames()[0] != "Example" {
 		t.Fatal("Home must start with the provider inventory")
@@ -386,6 +387,7 @@ func TestCopyingTaskNoteDoesNotUnlockAgentAppend(t *testing.T) {
 	f := fake()
 	f.longAgent = true
 	m := create(t, f, "agents", "")
+	m.selected = agentChat
 	m = enter(m)
 	if m.page != "agent_copy" {
 		t.Fatal("first Agent instructions choice did not open the copy note")
@@ -406,7 +408,7 @@ func TestCopyingTaskNoteDoesNotUnlockAgentAppend(t *testing.T) {
 		t.Fatal("cancelled diff lost the chosen agent")
 	}
 	m = escape(m)
-	if m.page != "agent_home" || m.selected != 1 {
+	if m.page != "agent_home" || m.selected != agentGlobal {
 		t.Fatal("agent chooser lost the Agent instructions choice")
 	}
 }
@@ -423,7 +425,7 @@ func TestAgentAppendUsesOnlyTheReviewedTargetSelection(t *testing.T) {
 				f.agentTargets[1].Added = true
 			}
 			m := create(t, f, "agents", "")
-			m.selected = 1
+			m.selected = agentGlobal
 			m = enter(m)
 			if m.page != "agent_targets" || count(f.calls, "agents_apply") != 0 {
 				t.Fatal("Add to agent files skipped agent selection")
@@ -587,6 +589,62 @@ func TestFinderRestoresDirectoryReviewAfterOpeningGlobalAgentInstructions(t *tes
 	}
 }
 
+func TestAgentMenuStartsWithRepositoryAndRestoresItsScope(t *testing.T) {
+	f := fake()
+	m := openHomeItem(t, create(t, f, "home", ""), "Agent instructions")
+	if m.page != "agent_home" || m.selected != agentRepo || m.agents.Scope != "repo" {
+		t.Fatal("dashboard did not start with the repository")
+	}
+	if strings.Contains(strings.Join(m.body(), "\n"), "agent found") {
+		t.Fatal("repository preview advertised a global agent count")
+	}
+	m = enter(m)
+	if m.page != "agent_targets" || m.agents.Scope != "repo" {
+		t.Fatal("default action did not offer repository files")
+	}
+	if !strings.Contains(ansi.Strip(m.View().Content), "Esc back") {
+		t.Fatal("project picker lost its dashboard return hint")
+	}
+	for i, call := range f.calls {
+		if call == "agents_plan" && f.requests[i]["scope"] != "repo" {
+			t.Fatal("opening repository setup read an unselected scope")
+		}
+	}
+	m = escape(m)
+	m.selected = agentGlobal
+	m = enter(m)
+	if m.page != "agent_targets" || m.agents.Scope != "global" {
+		t.Fatal("explicit global action did not open global files")
+	}
+	m = escape(m)
+	if m.page != "agent_home" || m.agents.Scope != "repo" || m.selected != agentGlobal {
+		t.Fatal("returning from global files retained a global plan in the repository menu")
+	}
+	if count(f.calls, "agents_apply") != 0 {
+		t.Fatal("changing instruction scopes wrote a file")
+	}
+}
+
+func TestDirectAgentPickerShowsEscapeToQuit(t *testing.T) {
+	for _, command := range [][2]string{{"on", ""}, {"agents", "--local"}} {
+		m := create(t, fake(), command[0], command[1])
+		if m.page != "agent_targets" || !strings.Contains(ansi.Strip(m.View().Content), "Esc quit") || !escape(m).quitting {
+			t.Fatalf("%v did not show and honor Escape to quit", command)
+		}
+	}
+}
+
+func TestNarrowSettingsShowsExplanationLabelAndCurrentMode(t *testing.T) {
+	m := create(t, fake(), "settings", "")
+	m.state.Preferences.Explanations = "mermaid"
+	m = send(m, tea.WindowSizeMsg{Width: 32, Height: 12})
+	m.selected = 4
+	view := m.View().Content
+	if !strings.Contains(view, "❯ Explanations") || !strings.Contains(view, "mermaid") {
+		t.Fatal("narrow settings must show the full label and saved mode")
+	}
+}
+
 func TestRecentDetailBackKeepsReviewedPairAcrossDetoursAndReordering(t *testing.T) {
 	f := fake()
 	first := setupPair{"default", ""}
@@ -629,6 +687,7 @@ func TestAgentReturnReloadsScopeAndRetainsOnlyTheChosenTarget(t *testing.T) {
 			b := &navigationBackend{fakeBackend: f}
 			m := asyncModel(t, b, "agents", "")
 			if change == "copy" {
+				m.selected = agentChat
 				m = enter(m)
 			} else {
 				m = openAgentDiff(t, m)
@@ -642,6 +701,7 @@ func TestAgentReturnReloadsScopeAndRetainsOnlyTheChosenTarget(t *testing.T) {
 				}
 			}
 			oldID := m.agents.ID
+			oldPlans := count(f.calls, "agents_plan")
 			m = findAction(t, m, "switch loadout")
 			if change != "same-pair" {
 				m = enter(m)
@@ -658,7 +718,7 @@ func TestAgentReturnReloadsScopeAndRetainsOnlyTheChosenTarget(t *testing.T) {
 			if change != "same-pair" && (m.state.Environment != "acme-test" || f.state["environment"] != "acme-test") {
 				t.Fatal("agent readback changed or rolled back the applied setup")
 			}
-			if count(f.calls, "selection_save") != 1 || count(f.calls, "agents_plan") != 2 || count(f.calls, "agents_apply") != 0 {
+			if count(f.calls, "selection_save") != 1 || count(f.calls, "agents_plan") != oldPlans+1 || count(f.calls, "agents_apply") != 0 {
 				t.Fatal("return did not reload once after the atomic selection, or appended implicitly")
 			}
 			if change == "target-removed" || change == "all" || change == "read-failure" {
@@ -709,6 +769,7 @@ func TestAgentReturnReloadsScopeAndRetainsOnlyTheChosenTarget(t *testing.T) {
 func TestAgentBackReloadRunsOutsideTheInputLoop(t *testing.T) {
 	f := fake()
 	m := create(t, f, "agents", "")
+	m.selected = agentChat
 	m = enter(m)
 	m = send(m, tea.KeyPressMsg(tea.Key{Code: 'k', Mod: tea.ModCtrl}))
 	b := newGatedBackend(t, "agents_plan")
@@ -755,7 +816,7 @@ func TestNestedAgentFinderRestoresExactTargetAndChooserFocus(t *testing.T) {
 			}
 			b := &navigationBackend{fakeBackend: f}
 			m := asyncModel(t, b, "agents", "")
-			m.selected = 1
+			m.selected = agentGlobal
 			m = enter(m)
 			m.selected = 1
 			if origin == "agents" {

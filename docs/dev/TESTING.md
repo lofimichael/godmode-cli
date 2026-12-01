@@ -30,7 +30,7 @@ The complete discovery covers these product boundaries:
 | --- | --- |
 | Credential files | Parsing, quoting, masking, sealing, permissions, symlinks/hardlinks, atomic write failures and preservation of unrelated bytes |
 | Profiles and selection | Named environments/contexts, saved defaults, command overrides, malformed state, migration and process isolation |
-| Agent notes | Reviewed append behavior, duplicate prevention, concurrent edits, newline/metadata preservation and unsafe destinations |
+| Agent notes | Git roots, subdirectories, paste-ready prompts, migration from historical notes, exact-byte cleanup, concurrent edits, unsafe destinations and opt-in handoff instructions |
 | CLI and terminal | Help/error paths, input and pasted secrets, cancellation, narrow screens, navigation, intro rendering and terminal restoration |
 | Installation and updates | Platform choice, manifest/archive checks, managed receipts, refusal and rollback paths, previous executable, PATH setup and protected files |
 | Licensing | Synthetic signed receipts, expiry and malformed input, locking, deactivation races and preservation of existing state |

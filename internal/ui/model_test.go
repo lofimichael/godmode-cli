@@ -99,11 +99,13 @@ func (f *fakeBackend) Call(action string, args map[string]any) (map[string]any, 
 			block = strings.Repeat("One added instruction.\n", 80)
 		}
 		if f.agentTargets != nil {
-			return map[string]any{"id": "agent-1", "block": block, "targets": f.agentTargets}, nil
+			return map[string]any{"id": "agent-1", "block": block, "scope": args["scope"], "targets": f.agentTargets}, nil
 		}
-		return map[string]any{"id": "agent-1", "block": block, "targets": []any{map[string]any{"name": "Example Agent", "path": "~/.example/AGENTS.md", "created": false, "added": false, "addition": "\n" + block}}}, nil
+		return map[string]any{"id": "agent-1", "block": block, "scope": args["scope"], "targets": []any{map[string]any{"name": "Example Agent", "path": "~/.example/AGENTS.md", "created": false, "added": false, "addition": "\n" + block}}}, nil
 	case "agents_apply":
 		return map[string]any{"added": []string{"~/.example/AGENTS.md"}}, nil
+	case "agents_off_preview":
+		return map[string]any{"lines": []string{"Preview for " + args["scope"].(string)}}, nil
 	case "faq":
 		return map[string]any{"entries": []any{map[string]any{"title": "What is sealed(...)?", "paragraphs": []string{"Keys go straight to commands."}}}}, nil
 	}
@@ -176,7 +178,7 @@ func openAgentDiff(t *testing.T, m model) model {
 	if m.page != "agent_home" {
 		t.Fatalf("agent connection chooser missing: %s", m.page)
 	}
-	m.selected = 1
+	m.selected = agentGlobal
 	m = enter(m)
 	if m.page != "agent_targets" {
 		t.Fatalf("Add to agent files did not offer agent choice: %s", m.page)

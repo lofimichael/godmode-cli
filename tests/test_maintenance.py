@@ -28,7 +28,8 @@ class MaintenanceTests(unittest.TestCase):
         self.exe.write_text('synthetic CLI\n')
         self.up = self.bin / 'godmodeup'
         self.up.write_text('#!/bin/sh\nexit 0\n')
-        self.api = dict(VERSION='test', PROFILE_FIELDS=PROFILE_FIELDS, agent_targets=lambda: [])
+        self.api = dict(VERSION='test', PROFILE_FIELDS=PROFILE_FIELDS, agent_targets=lambda: [],
+                        installed_project_notes=lambda: [])
         self.scope = patch.dict(os.environ, {'GODMODE_EXECUTABLE': str(self.exe)}, clear=False)
         self.scope.start()
         self.receipt()

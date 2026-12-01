@@ -303,7 +303,7 @@ assert (scope['environment'], scope['context']) == (%r, %r)
             self.assertEqual(json.loads(path.read_text()),
                              {'motion': False, 'future_setting': {'keep': 'this'}, 'recent_setups': expected})
             self.assertEqual(json.loads(self.command('settings', '--json').stdout),
-                             {'motion': False, 'path': str(path)})
+                             {'motion': False, 'explanations': 'off', 'path': str(path)})
         before = path.read_bytes(), path.stat().st_mtime_ns
         self.command('use', '--env', 'north', '--context', 'north-business')
         self.assertEqual((path.read_bytes(), path.stat().st_mtime_ns), before)
